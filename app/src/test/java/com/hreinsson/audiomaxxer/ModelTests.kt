@@ -195,6 +195,17 @@ class ProfileTests {
         assertEquals(4, o.layers.size)
     }
 
+    @Test fun newInstallsStartOnPremade1() {
+        val p = Premade.default.appliedTo(Profile(name = "Group 1"))
+        assertEquals("Group 1", p.name)
+        assertEquals(3.5, p.preamp.gainDB, 0.0)
+        assertFalse(p.preamp.distortionGuard)
+        assertEquals(CrossfeedPreset.DEFAULT, p.activeCrossfeed)
+        assertEquals(listOf(148.0, 45.0), p.activeBands.map { it.frequency })
+        val again = Premade.default.appliedTo(Profile(name = "x"))
+        assertTrue("fresh ids each time", p.layers.map { it.id }.intersect(again.layers.map { it.id }.toSet()).isEmpty())
+    }
+
     @Test fun presets() {
         val a = EQLayer.make(LayerKind.PARAMETRIC)
         val b = a.copy(id = "other", name = "x", enabled = false, bands = a.bands.map { it.copy(id = it.id + "!") })

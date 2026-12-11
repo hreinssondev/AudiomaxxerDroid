@@ -17,6 +17,7 @@ import com.hreinsson.audiomaxxer.dsp.EQPreset
 import com.hreinsson.audiomaxxer.dsp.LayerKind
 import com.hreinsson.audiomaxxer.dsp.PinnedOutput
 import com.hreinsson.audiomaxxer.dsp.Premade
+import com.hreinsson.audiomaxxer.dsp.PreampSettings
 import com.hreinsson.audiomaxxer.dsp.Profile
 import com.hreinsson.audiomaxxer.dsp.loading
 import com.hreinsson.audiomaxxer.dsp.newId
@@ -47,7 +48,7 @@ object AppModel {
 
     // ---- state ----
 
-    var profiles by mutableStateOf(listOf(Profile(name = FIRST_GROUP_NAME)))
+    var profiles by mutableStateOf(listOf(Premade.default.appliedTo(Profile(name = FIRST_GROUP_NAME))))
         private set
     var activeId by mutableStateOf(profiles[0].id)
         private set
@@ -101,7 +102,11 @@ object AppModel {
         val bypass: Boolean = false,
         val presets: List<EQPreset> = emptyList(),
         val engine: EngineKind = EngineKind.FULL,
+        /** 1: new installs start on Pre-made 1 (0.1.1). Saves from 0.1.0 have 0. */
+        val defaults: Int = 0,
     )
+
+    private const val DEFAULTS = 1
 
     private val stateFile: File get() = File(appContext.filesDir, "state.json")
 
@@ -119,6 +124,12 @@ object AppModel {
                     presets = s.presets
                     engineChoice = s.engine
                 }
+                if (s.defaults < 1 && profiles.size == 1 && isUntouched(profiles[0])) {
+                    // 0.1.0 started flat; an install nobody has changed gets the new default once.
+                    profiles = listOf(Premade.default.appliedTo(profiles[0]))
+                    activeId = profiles[0].id
+                    scheduleSave()
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "couldn't read the saved state", e)
@@ -131,6 +142,11 @@ object AppModel {
             }
         }
     }
+
+    /** Nothing audible and nothing chosen: what 0.1.0 started with. */
+    private fun isUntouched(p: Profile): Boolean =
+        p.activeBands.isEmpty() && p.activeCrossfeed == null && p.preamp == PreampSettings() &&
+            p.layers.none { it.autoEq != null } && p.pinnedOutputs.isEmpty() && presets.isEmpty()
 
     // ---- active group ----
 
@@ -192,12 +208,7 @@ object AppModel {
 
     /** Loads a built-in setup into the active group. Turns the EQ on, so it is heard. */
     fun load(premade: Premade) {
-        updateActive { p ->
-            p.copy(
-                layers = premade.layers.map { l -> l.copy(id = newId(), bands = l.bands.map { it.copy(id = newId()) }) },
-                preamp = premade.preamp,
-            )
-        }
+        updateActive { premade.appliedTo(it) }
         bypass = false
         changed()
     }
@@ -420,7 +431,7 @@ object AppModel {
         saveJob?.cancel()
         saveJob = scope.launch {
             delay(1000)
-            val s = Saved(profiles, activeId, bypass, presets, engineChoice)
+            val s = Saved(profiles, activeId, bypass, presets, engineChoice, DEFAULTS)
             val text = json.encodeToString(Saved.serializer(), s)
             withContext(Dispatchers.IO) {
                 try {

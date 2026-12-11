@@ -66,6 +66,12 @@ fun EQLayer.loading(preset: EQLayer): EQLayer {
  * switches), gain settings and crossfeed; the group keeps its name and its outputs.
  */
 data class Premade(val name: String, val layers: List<EQLayer>, val preamp: PreampSettings) {
+    /** [p] with this setup's EQs (fresh ids) and gain; its name and outputs stay. */
+    fun appliedTo(p: Profile): Profile = p.copy(
+        layers = layers.map { l -> l.copy(id = newId(), bands = l.bands.map { it.copy(id = newId()) }) },
+        preamp = preamp,
+    )
+
     companion object {
         /** The user's own iOS setup as of 2026-12-11 ("Group 1"). */
         val premade1: Premade = run {
@@ -86,5 +92,8 @@ data class Premade(val name: String, val layers: List<EQLayer>, val preamp: Prea
         }
 
         val all: List<Premade> = listOf(premade1)
+
+        /** What a new install starts with. */
+        val default: Premade get() = premade1
     }
 }

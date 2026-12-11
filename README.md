@@ -6,9 +6,11 @@ same DSP code.
 
 ## Download
 
-Get **Audiomaxxer-0.1.0.apk** from [Releases](https://github.com/hreinssondev/AudiomaxxerDroid/releases/latest),
-open it on the phone and allow installing from that app when Android asks
+Newest APK: <https://github.com/hreinssondev/AudiomaxxerDroid/releases/latest/download/Audiomaxxer.apk>
+
+Open it on the phone and allow installing from that app when Android asks
 (Play Protect may say the app is unknown: **More details → Install anyway**). Android 10 or newer.
+New versions install over older ones and keep the settings.
 
 ## Two engines
 
@@ -53,6 +55,12 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew assembleRelease  # app/build/ou
 JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew testDebugUnitTest # model, AutoEq, guard and dump-parser tests
 tests/native/run.sh                                                 # DSP tests on the Mac (cc)
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk         # -g also grants DUMP
+```
+
+Ship a new version (bumps the version, tests, builds, tags and publishes the GitHub release):
+
+```sh
+./release.sh 0.1.2 "What changed"
 ```
 
 Diagnostics while the Full engine runs: `adb logcat -s amx amx.full amx.sessions`.
