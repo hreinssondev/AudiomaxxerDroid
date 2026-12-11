@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The iOS icon's layers (Grid, Curve, Nodes SVGs), 1024 viewport: the art spans the adaptive safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="1024" android:viewportHeight="1024">
+    <group android:scaleX="0.78" android:scaleY="0.78" android:pivotX="512" android:pivotY="512">
+    <path android:strokeColor="#24FFFFFF" android:strokeWidth="14" android:strokeLineCap="round"
+        android:pathData="M196,512 L828,512 M340,280 L340,744 M512,280 L512,744 M690,280 L690,744" />
+    <path android:strokeWidth="58" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M196,590 C250,590 270,420 340,420 C410,420 440,640 512,640 C584,640 610,380 690,380 C760,380 780,520 828,520">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="200" android:startY="0" android:endX="824" android:endY="0">
+                <item android:offset="0" android:color="#40D8FF" />
+                <item android:offset="0.5" android:color="#2F7BFF" />
+                <item android:offset="1" android:color="#B45CFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M296,420 a44,44 0 1,0 88,0 a44,44 0 1,0 -88,0 M468,640 a44,44 0 1,0 88,0 a44,44 0 1,0 -88,0 M646,380 a44,44 0 1,0 88,0 a44,44 0 1,0 -88,0" />
+    </group>
+</vector>
