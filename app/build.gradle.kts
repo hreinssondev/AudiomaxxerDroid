@@ -50,8 +50,9 @@ android {
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 
+// Bytecode for Java 17, built by whatever JDK runs Gradle (17+; Android Studio's bundled one works).
 kotlin {
-    jvmToolchain(17)
+    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
 dependencies {

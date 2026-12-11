@@ -39,10 +39,11 @@ Pre-made 1, and import of Equalizer APO / AutoEq `ParametricEQ.txt` text.
 
 ## Build
 
-Requirements: JDK 17, Android SDK (platform 37.2, build-tools 37, NDK 28.2, CMake 3.22.1).
+Requirements: JDK 17 or newer (Android Studio's bundled one works), Android SDK (platform 37.2, build-tools 37, NDK 28.2, CMake 3.22.1).
 
 ```sh
 JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew assembleDebug    # app/build/outputs/apk/debug/app-debug.apk
+JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew assembleRelease  # app/build/outputs/apk/release/app-release.apk (3 MB, to share)
 JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew testDebugUnitTest # model, AutoEq, guard and dump-parser tests
 tests/native/run.sh                                                 # DSP tests on the Mac (cc)
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk         # -g also grants DUMP
