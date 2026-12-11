@@ -102,7 +102,7 @@ object AppModel {
         val bypass: Boolean = false,
         val presets: List<EQPreset> = emptyList(),
         val engine: EngineKind = EngineKind.FULL,
-        /** 1: new installs start on Pre-made 1 (0.1.1). Saves from 0.1.0 have 0. */
+        /** 1: new installs start on Pre-made 1. Saves from the first 0.1.0 build have 0. */
         val defaults: Int = 0,
     )
 
