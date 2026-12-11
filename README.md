@@ -4,6 +4,12 @@ A system-wide equalizer for Android: the Android version of
 [Audiomaxxer](https://github.com/hreinssondev/Audiomaxxer) (iPhone). Same EQs, same groups,
 same DSP code.
 
+## Download
+
+Get **Audiomaxxer-0.1.0.apk** from [Releases](https://github.com/hreinssondev/AudiomaxxerDroid/releases/latest),
+open it on the phone and allow installing from that app when Android asks
+(Play Protect may say the app is unknown: **More details → Install anyway**). Android 10 or newer.
+
 ## Two engines
 
 | | **Full** (default) | **Simple** |
@@ -59,3 +65,7 @@ Diagnostics while the Full engine runs: `adb logcat -s amx amx.full amx.sessions
 - `app/src/main/java/.../audio`: the two engines, session tracking, outputs, the
   foreground service.
 - `app/src/main/java/.../ui`: Compose UI and the app model.
+
+## License
+
+MIT
