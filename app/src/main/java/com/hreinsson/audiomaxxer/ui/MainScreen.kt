@@ -387,6 +387,8 @@ private fun PreGainBar() {
     val haptics = LocalHapticFeedback.current
     val range = com.hreinsson.audiomaxxer.dsp.PreampSettings.gainRange
     val guarding = pre.distortionGuard && !m.bypass && m.guardDB > 0
+    // The note on what the guard does, shown when it is switched on.
+    var explaining by remember { mutableStateOf(false) }
     Row(
         Modifier
             .padding(horizontal = 14.dp)
@@ -416,11 +418,23 @@ private fun PreGainBar() {
                 .background(Color.White.copy(alpha = 0.07f), CircleShape)
                 .clickable {
                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    m.updateActive { it.copy(preamp = it.preamp.copy(distortionGuard = !it.preamp.distortionGuard)) }
+                    val on = !m.active.preamp.distortionGuard
+                    m.updateActive { it.copy(preamp = it.preamp.copy(distortionGuard = on)) }
+                    explaining = on
                 },
             contentAlignment = Alignment.Center,
         ) {
             Icon(if (pre.distortionGuard) AmxIcons.shieldOn else AmxIcons.shieldOff, "Distortion guard", tint = tint, modifier = Modifier.size(17.dp))
+            DropdownMenu(explaining, { explaining = false }, containerColor = Color(0.15f, 0.15f, 0.16f), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.width(280.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(AmxIcons.shieldOn, null, tint = Theme.accent, modifier = Modifier.size(16.dp))
+                        Text("Distortion guard", style = Type.subhead, fontWeight = FontWeight.SemiBold, color = Theme.accent)
+                    }
+                    Text("Turns the bass down a little when it would distort badly. Your gain stays as set.",
+                        style = Type.footnote, color = Theme.primary)
+                }
+            }
         }
     }
 }
