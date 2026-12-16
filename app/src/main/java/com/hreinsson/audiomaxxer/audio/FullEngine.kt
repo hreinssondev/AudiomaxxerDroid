@@ -3,7 +3,10 @@ package com.hreinsson.audiomaxxer.audio
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.audiofx.DynamicsProcessing
@@ -46,18 +49,61 @@ class FullEngine(
         override fun onStop() = onEnded()
     }
 
-    override fun start() {
-        projection.registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
+    // ---- the output (Change Output) ----
+
+    override val choosesOutput = true
+    private val audioManager = context.getSystemService(AudioManager::class.java)
+    /** The output chosen in Change Output; 0: where Android plays media. Not kept across starts. */
+    @Volatile private var chosen = 0
+    private var listedDevices = false
+
+    private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<AudioDeviceInfo>) {
+            // The first call lists the devices already there.
+            if (!listedDevices) { listedDevices = true; return }
+            // Headphones or a speaker connected: follow Android to it again, as the iPhone app does.
+            if (chosen != 0 && added.any { it.isSink && Outputs.isMedia(it.type) }) choose(0)
+        }
+
+        override fun onAudioDevicesRemoved(removed: Array<AudioDeviceInfo>) {
+            if (chosen != 0 && removed.any { it.id == chosen }) choose(0)
+        }
+    }
+
+    override fun playOn(deviceId: Int) {
+        val target = if (deviceId == Outputs.mediaDeviceId(context)) 0 else deviceId
+        if (target != chosen) choose(target)
+    }
+
+    private fun choose(deviceId: Int) {
+        chosen = deviceId
+        NativeHost.setDevice(deviceId)
+        reopenOutput()
+        Log.i(TAG, "output: ${if (deviceId == 0) "Android's choice" else "device $deviceId"}")
+    }
+
+    private fun reopenOutput() {
+        NativeHost.stop()
         val rate = NativeHost.start()
         outputError = if (rate <= 0) "Couldn't open the output ($rate)" else null
+    }
+
+    override fun start() {
+        projection.registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
+        NativeHost.setDevice(0)
+        val rate = NativeHost.start()
+        outputError = if (rate <= 0) "Couldn't open the output ($rate)" else null
+        audioManager?.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
         startCapture()
         watcher.start()
     }
 
     override fun stop() {
+        audioManager?.unregisterAudioDeviceCallback(deviceCallback)
         watcher.stop()
         stopCapture()
         NativeHost.stop()
+        NativeHost.setDevice(0)
         mutes.releaseAll()
         runCatching { projection.unregisterCallback(projectionCallback) }
         runCatching { projection.stop() }
@@ -76,10 +122,8 @@ class FullEngine(
     override fun tick(): EngineStatus {
         if (NativeHost.needsRestart) {
             // The output went away (headphones unplugged, Bluetooth connected…): reopen on the new one.
-            NativeHost.stop()
-            val rate = NativeHost.start()
-            outputError = if (rate <= 0) "Couldn't open the output ($rate)" else null
-            Log.i(TAG, "output reopened at $rate Hz")
+            reopenOutput()
+            Log.i(TAG, "output reopened at ${NativeHost.rate} Hz")
         }
         val m = NativeHost.readMeters(reset = true)
         logIn = maxOf(logIn, m.inputPeakDB); logOut = maxOf(logOut, m.outputPeakDB)
@@ -93,7 +137,8 @@ class FullEngine(
         val now = android.os.SystemClock.elapsedRealtime()
         if (m.receiving && m.inputPeakDB > -90) lastSoundAt = now
         val hearing = now - lastSoundAt < 2000
-        val output = Outputs.current(context, NativeHost.deviceId)
+        val device = NativeHost.deviceId
+        val output = Outputs.current(context, device)
         val detail = when {
             outputError != null -> outputError!!
             record == null -> "Couldn't start capturing"
@@ -101,7 +146,7 @@ class FullEngine(
             else -> "Ready · ${output?.name ?: "output"}"
         }
         return EngineStatus(running = true, active = hearing, output = output, detail = detail, meters = m,
-            unprocessedApps = unprocessed, sessions = mutes.count)
+            unprocessedApps = unprocessed, sessions = mutes.count, deviceId = device, chosenDevice = chosen)
     }
 
     // ---- capture ----

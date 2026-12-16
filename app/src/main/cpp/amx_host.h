@@ -26,7 +26,8 @@ typedef struct amx_host amx_host;
 amx_host *amx_host_create(void);
 void amx_host_destroy(amx_host *h);
 
-/// Opens and starts the output stream on the current output device. Returns its sample rate,
+/// Opens and starts the output stream on the chosen output device (amx_host_set_device), else
+/// where Android plays media. Returns its sample rate,
 /// or a negative AAudio error. Creates the DSP engine for that rate (again if it changed).
 int32_t amx_host_start(amx_host *h);
 void amx_host_stop(amx_host *h);
@@ -35,6 +36,10 @@ void amx_host_stop(amx_host *h);
 /// stop + start again from a normal thread.
 int32_t amx_host_needs_restart(amx_host *h);
 int32_t amx_host_device_id(amx_host *h);
+
+/// The output device to open next (an AudioDeviceInfo id; 0: where Android plays media). Takes
+/// effect at the next start.
+void amx_host_set_device(amx_host *h, int32_t deviceId);
 int32_t amx_host_rate(amx_host *h);
 
 /// Capture thread: interleaved stereo at AMX_CAPTURE_RATE.

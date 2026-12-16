@@ -7,12 +7,9 @@ import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,14 +36,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,15 +51,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,16 +68,13 @@ import com.hreinsson.audiomaxxer.audio.SetupState
 import com.hreinsson.audiomaxxer.dsp.AutoEq
 import com.hreinsson.audiomaxxer.dsp.EQBand
 import com.hreinsson.audiomaxxer.dsp.EQLayer
-import com.hreinsson.audiomaxxer.dsp.EQPreset
-import com.hreinsson.audiomaxxer.dsp.LayerKind
-import com.hreinsson.audiomaxxer.dsp.Profile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // ---- shared ----
 
 @Composable
-private fun SheetTitle(title: String, leading: String? = null, onLeading: () -> Unit = {}, trailing: String? = "Done", trailingEnabled: Boolean = true, onTrailing: () -> Unit) {
+internal fun SheetTitle(title: String, leading: String? = null, onLeading: () -> Unit = {}, trailing: String? = "Done", trailingEnabled: Boolean = true, onTrailing: () -> Unit) {
     Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
         if (leading != null) TextButton(onClick = onLeading, Modifier.align(Alignment.CenterStart)) { Text(leading, color = Theme.accent) }
         Text(title, style = Type.headline, color = Theme.primary, modifier = Modifier.align(Alignment.Center))
@@ -106,8 +96,11 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
 )
 
 @Composable
-fun NameDialog(title: String, initial: String, confirm: String, note: (String) -> String? = { null }, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
-    var name by remember { mutableStateOf(initial) }
+fun NameDialog(title: String, initial: String, confirm: String, message: String? = null, note: (String) -> String? = { null },
+               onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+    // The default name selected, so typing replaces it.
+    var field by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+    val name = field.text
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
     val trimmed = name.trim()
@@ -117,7 +110,8 @@ fun NameDialog(title: String, initial: String, confirm: String, note: (String) -
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text("Name") }, colors = fieldColors(),
+                message?.let { Text(it, style = Type.footnote, color = Theme.secondary) }
+                OutlinedTextField(field, { field = it }, singleLine = true, placeholder = { Text("Name") }, colors = fieldColors(),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { if (trimmed.isNotEmpty()) { onConfirm(trimmed); onDismiss() } }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus))
@@ -134,177 +128,6 @@ fun NameDialog(title: String, initial: String, confirm: String, note: (String) -
 private fun copyText(context: Context, text: String) {
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("command", text))
     Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-}
-
-// ---- Save | Load ----
-
-/** Save | Load, one capsule split in two, beside the EQ dropdown. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun PresetButtons(layer: EQLayer, modifier: Modifier) {
-    val m = AppModel
-    var saving by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-    var options by remember { mutableStateOf<EQPreset?>(null) }
-    var renaming by remember { mutableStateOf<EQPreset?>(null) }
-    val canSave = layer.kind != LayerKind.AUTO_EQ || layer.autoEq != null
-    val group = EQPreset.Group.of(layer.kind)
-    val rot by animateFloatAsState(if (loading) 180f else 0f, label = "load")
-
-    Row(
-        modifier
-            .height(36.dp)
-            .background(Theme.panelHighlight, CircleShape)
-            .border(1.2.dp, Theme.accent.copy(alpha = 0.7f), CircleShape),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            Modifier.weight(1f).fillMaxHeight().clickable(enabled = canSave) { saving = true }.alpha(if (canSave) 1f else 0.4f),
-            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(AmxIcons.save, null, tint = Theme.primary, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Save", style = Type.subhead, fontWeight = FontWeight.SemiBold, color = Theme.primary)
-        }
-        Box(Modifier.width(1.dp).height(18.dp).background(Color.White.copy(alpha = 0.14f)))
-        Box(Modifier.weight(1f).fillMaxHeight()) {
-            Row(
-                Modifier.fillMaxSize().clickable { loading = true },
-                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Load", style = Type.subhead, fontWeight = FontWeight.SemiBold, color = Theme.primary)
-                Spacer(Modifier.width(6.dp))
-                Icon(AmxIcons.chevronDown, null, tint = Theme.secondary, modifier = Modifier.size(10.dp).rotate(rot))
-            }
-            DropdownMenu(loading, { loading = false }, containerColor = Color(0.15f, 0.15f, 0.16f), shape = RoundedCornerShape(16.dp)) {
-                val list = m.presets(layer.kind)
-                val current = m.matchingPreset(layer)?.id
-                Column(Modifier.width(290.dp).padding(horizontal = 8.dp)) {
-                    Text("SAVED ${group.label.uppercase()}", style = Type.sectionLabel, modifier = Modifier.padding(12.dp, 6.dp))
-                    if (list.isEmpty()) {
-                        Text("Nothing saved yet. Tap Save to keep this EQ as it is now.", style = Type.subhead, color = Theme.secondary,
-                            modifier = Modifier.padding(12.dp, 0.dp, 12.dp, 8.dp))
-                    } else {
-                        Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            list.forEach { p ->
-                                val isCurrent = p.id == current
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(52.dp)
-                                        .background(if (isCurrent) Theme.accent.copy(alpha = 0.12f) else Color.Transparent, RoundedCornerShape(12.dp))
-                                        .combinedClickable(onLongClick = { options = p }) { m.loadPreset(p, layer.id); loading = false }
-                                        .padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(p.name, style = Type.body, fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = Theme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(p.detail, style = Type.caption, maxLines = 1)
-                                    }
-                                    if (isCurrent) Icon(AmxIcons.check, null, tint = Theme.accent, modifier = Modifier.size(16.dp))
-                                }
-                            }
-                        }
-                        Text("Long-press to rename or delete.", style = Type.caption2.copy(color = Theme.tertiary), modifier = Modifier.padding(12.dp, 4.dp))
-                    }
-                }
-            }
-        }
-    }
-
-    if (saving) NameDialog(
-        title = "Save ${group.label}",
-        initial = m.matchingPreset(layer)?.name ?: "",
-        confirm = "Save",
-        note = { n -> if (n.isNotEmpty() && m.presets(layer.kind).any { it.name.equals(n, ignoreCase = true) }) "Replaces the saved “$n”." else null },
-        onConfirm = { m.savePreset(it, layer.id) },
-        onDismiss = { saving = false },
-    )
-    options?.let { p ->
-        AlertDialog(
-            onDismissRequest = { options = null },
-            containerColor = dialogColor,
-            title = { Text(p.name) },
-            text = { Text(p.detail, color = Theme.secondary) },
-            confirmButton = { TextButton(onClick = { options = null; renaming = p }) { Text("Rename") } },
-            dismissButton = { TextButton(onClick = { m.deletePreset(p.id); options = null }) { Text("Delete", color = Theme.red) } },
-        )
-    }
-    renaming?.let { p ->
-        NameDialog("Rename saved EQ", p.name, "Rename", onConfirm = { m.renamePreset(p.id, it) }, onDismiss = { renaming = null })
-    }
-}
-
-// ---- Groups ----
-
-@Composable
-fun GroupsSheet(done: () -> Unit) {
-    val m = AppModel
-    var renaming by remember { mutableStateOf<Profile?>(null) }
-    var menuFor by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f)) {
-        SheetTitle("Groups", onTrailing = done)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.fillMaxWidth().background(Theme.panel, RoundedCornerShape(14.dp))) {
-                m.profiles.forEachIndexed { i, p ->
-                    if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = Color.White.copy(alpha = 0.06f))
-                    Row(
-                        Modifier.fillMaxWidth().clickable { m.setActive(p.id) }.padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(p.name, style = Type.body, color = Theme.primary)
-                            Text(summary(p), style = Type.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                        if (p.id == m.activeId) Icon(AmxIcons.check, null, tint = Theme.accent, modifier = Modifier.size(18.dp))
-                        Box {
-                            Box(Modifier.size(40.dp).clickable { menuFor = p.id }, contentAlignment = Alignment.Center) {
-                                Icon(AmxIcons.ellipsis, "Group actions", tint = Theme.secondary, modifier = Modifier.size(18.dp))
-                            }
-                            DropdownMenu(menuFor == p.id, { menuFor = null }, containerColor = Color(0.15f, 0.15f, 0.16f)) {
-                                DropdownMenuItem(text = { Text("Rename") }, onClick = { menuFor = null; renaming = p })
-                                DropdownMenuItem(text = { Text("Duplicate") }, onClick = { menuFor = null; m.addProfile(p.name + " copy", p) })
-                                if (m.profiles.size > 1) DropdownMenuItem(text = { Text("Delete", color = Theme.red) },
-                                    onClick = { menuFor = null; m.deleteProfile(p.id) })
-                            }
-                        }
-                    }
-                }
-            }
-            SectionFooter("Tap ⋯ to rename, duplicate or delete a group.")
-            Row(
-                Modifier.fillMaxWidth().background(Theme.panel, RoundedCornerShape(14.dp)).clickable { m.addProfile(m.nextProfileName) }.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(AmxIcons.plus, null, tint = Theme.accent, modifier = Modifier.size(18.dp))
-                Text("New group", style = Type.body, color = Theme.accent)
-            }
-            m.currentOutput?.let { o ->
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    Modifier.fillMaxWidth().background(Theme.panel, RoundedCornerShape(14.dp)).padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(AmxIcons.speaker, null, tint = Theme.accent, modifier = Modifier.size(20.dp))
-                    Text("Use ${m.active.name} for ${o.name}", style = Type.body, color = Theme.primary, modifier = Modifier.weight(1f))
-                    Switch(m.isPinnedToCurrentOutput, { m.setPinnedToCurrentOutput(it) },
-                        colors = SwitchDefaults.colors(checkedTrackColor = Theme.accent, checkedThumbColor = Color.White))
-                }
-                SectionFooter("Switches to this group whenever ${o.name} connects.")
-            }
-            Spacer(Modifier.height(24.dp))
-        }
-    }
-    renaming?.let { p -> NameDialog("Rename group", p.name, "Save", onConfirm = { m.renameProfile(p.id, it) }, onDismiss = { renaming = null }) }
-}
-
-private fun summary(p: Profile): String {
-    val parts = p.layers.filter { !it.isFlat || (it.kind == LayerKind.CROSSFEED && it.enabled) }.map { l ->
-        (l.autoEq?.let { "AutoEq: ${it.headphone}" } ?: l.name) + if (l.enabled) "" else " (off)"
-    }.toMutableList()
-    if (p.pinnedOutputs.isNotEmpty()) parts += "for " + p.pinnedOutputs.joinToString(", ") { it.name }
-    return if (parts.isEmpty()) "Flat" else parts.joinToString(" · ")
 }
 
 // ---- Engine ----

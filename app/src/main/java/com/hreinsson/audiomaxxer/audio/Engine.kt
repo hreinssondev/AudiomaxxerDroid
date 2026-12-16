@@ -39,6 +39,10 @@ data class EngineStatus(
     val unprocessedApps: List<String> = emptyList(),
     /** Sessions the engine is attached to (Simple) or mutes (Full). */
     val sessions: Int = 0,
+    /** Full engine: the device it plays on (0: not known). */
+    val deviceId: Int = 0,
+    /** Full engine: the output chosen in Change Output (0: where Android plays media). */
+    val chosenDevice: Int = 0,
 )
 
 interface EqEngine {
@@ -48,4 +52,8 @@ interface EqEngine {
     fun apply(params: EngineParams)
     /** Called ~10× a second on the main thread. */
     fun tick(): EngineStatus
+    /** It can play on an output of its own choosing ([playOn]). */
+    val choosesOutput: Boolean get() = false
+    /** Plays on output device [deviceId]; the output Android uses for media goes back to following Android. */
+    fun playOn(deviceId: Int) {}
 }

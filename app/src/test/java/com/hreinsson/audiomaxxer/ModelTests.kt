@@ -15,8 +15,12 @@ import com.hreinsson.audiomaxxer.dsp.FilterType
 import com.hreinsson.audiomaxxer.dsp.LayerKind
 import com.hreinsson.audiomaxxer.dsp.Premade
 import com.hreinsson.audiomaxxer.dsp.Profile
-import com.hreinsson.audiomaxxer.dsp.loading
+import com.hreinsson.audiomaxxer.dsp.OutputConfigs
+import com.hreinsson.audiomaxxer.dsp.PinnedOutput
+import com.hreinsson.audiomaxxer.dsp.PreampSettings
+import com.hreinsson.audiomaxxer.dsp.Setups
 import com.hreinsson.audiomaxxer.dsp.sameSettings
+import com.hreinsson.audiomaxxer.dsp.summary
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -206,20 +210,70 @@ class ProfileTests {
         assertTrue("fresh ids each time", p.layers.map { it.id }.intersect(again.layers.map { it.id }.toSet()).isEmpty())
     }
 
-    @Test fun presets() {
+    @Test fun sameSettings() {
         val a = EQLayer.make(LayerKind.PARAMETRIC)
         val b = a.copy(id = "other", name = "x", enabled = false, bands = a.bands.map { it.copy(id = it.id + "!") })
         assertTrue("ids, names and on/off don't count", a.sameSettings(b))
         val louder = a.copy(bands = a.bands.mapIndexed { i, x -> if (i == 0) x.copy(gain = 1.0) else x })
         assertFalse(a.sameSettings(louder))
-        val target = EQLayer.make(LayerKind.PARAMETRIC).copy(enabled = false)
-        val loaded = target.loading(louder)
-        assertTrue(loaded.enabled)
-        assertEquals(target.id, loaded.id)
-        assertTrue(loaded.sameSettings(louder))
         assertEquals(EQPreset.Group.GRAPHIC, EQPreset.Group.of(LayerKind.GRAPHIC32))
-        val g = EQLayer.make(LayerKind.GRAPHIC10).loading(EQLayer.make(LayerKind.GRAPHIC32))
-        assertEquals("loading a 32-band graphic switches the kind", LayerKind.GRAPHIC32, g.kind)
+    }
+
+    @Test fun setupNames() {
+        assertEquals("1", Setups.nextConfigName(emptyList()))
+        assertEquals("3", Setups.nextConfigName(listOf("1", "EQ 2", "Mine")))
+        assertEquals("2", Setups.nextConfigName(listOf("Config 1")))
+        assertEquals("1", Setups.configName("Group 4", emptyList()))
+        assertEquals("2", Setups.configName("Default", listOf("1")))
+        assertEquals("Couch", Setups.configName("Couch", emptyList()))
+        assertEquals("Group x", Setups.configName("Group x", emptyList()))
+    }
+
+    @Test fun setupsSoundTheSame() {
+        val a = Premade.default.appliedTo(Profile(name = "a"))
+        val b = a.copy(id = "b", name = "b", layers = a.layers.map { it.copy(id = it.id + "!") })
+        assertTrue("ids and names don't count", Setups.sameSettings(a, b))
+        assertFalse("gain counts", Setups.sameSettings(a, b.copy(preamp = b.preamp.copy(gainDB = 1.0))))
+        val off = b.copy(layers = b.layers.mapIndexed { i, l -> if (i == 0) l.copy(enabled = !l.enabled) else l })
+        assertFalse("an EQ's switch counts", Setups.sameSettings(a, off))
+    }
+
+    @Test fun autoLoad() {
+        val one = Profile(name = "1")
+        val two = Profile(name = "2")
+        val o = OutputConfigs("8:aa", "Buds", listOf(one, two), activeID = one.id)
+        assertEquals("the checked one by default", one.id, o.autoLoad.id)
+        assertEquals(two.id, o.copy(autoLoadID = two.id).autoLoad.id)
+        assertEquals("a missing id falls back", one.id, o.copy(autoLoadID = "gone").autoLoad.id)
+        assertEquals("a missing checked one falls back to the first", one.id, o.copy(activeID = "gone").active.id)
+    }
+
+    @Test fun groupsMoveToSetups() {
+        val couch = Profile(name = "Couch", pinnedOutputs = listOf(PinnedOutput("8:aa", "Buds"), PinnedOutput("2:", "Phone speaker")))
+        val inUse = Profile(name = "Group 1")
+        val spare = Profile(name = "Group 2")
+        val both = Profile(name = "Group 3", pinnedOutputs = listOf(PinnedOutput("8:aa", "Buds")))
+        val m = Setups.fromGroups(listOf(couch, inUse, spare, both), inUse.id)
+        assertEquals(listOf("8:aa", "2:"), m.outputs.map { it.uid })
+        assertEquals("an output's first group wins", listOf("Couch"), m.outputs[0].configs.map { it.name })
+        assertTrue(m.outputs.all { o -> o.configs.all { it.pinnedOutputs.isEmpty() } })
+        assertEquals(inUse.id, m.current?.id)
+        assertEquals("groups for no output wait", listOf(spare.id), m.legacyGroups.map { it.id })
+        val pinnedInUse = Setups.fromGroups(listOf(both), both.id)
+        assertEquals("1", pinnedInUse.outputs[0].configs[0].name)
+        assertTrue(pinnedInUse.current!!.pinnedOutputs.isEmpty())
+        assertNull(Setups.fromGroups(emptyList(), null).current)
+    }
+
+    @Test fun setupsJson() {
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val p = Premade.default.appliedTo(Profile(name = "1"))
+        val o = OutputConfigs("8:aa", "Buds", listOf(p), p.id, autoLoadID = null)
+        assertEquals(o, json.decodeFromString<OutputConfigs>(json.encodeToString(OutputConfigs.serializer(), o)))
+        val old = """{"uid":"8:aa","name":"Buds","configs":[{"id":"x","name":"1"}],"activeID":"x"}"""
+        assertNull(json.decodeFromString<OutputConfigs>(old).autoLoadID)
+        assertEquals("Flat", Profile(name = "f").summary)
+        assertEquals(PreampSettings(), Profile(name = "f").preamp)
     }
 }
 

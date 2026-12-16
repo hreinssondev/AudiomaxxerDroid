@@ -3,8 +3,8 @@ package com.hreinsson.audiomaxxer.dsp
 import kotlinx.serialization.Serializable
 
 /**
- * A saved EQ: a snapshot of one layer's settings under a name. Saved EQs are shared by every group
- * and kept per EQ kind (parametric, graphic, AutoEq): Load lists the selected EQ's kind.
+ * A saved EQ from the per-EQ Save | Load of 0.1.0 (removed: setups are the only saving). Only
+ * carried through state.json, so going back to an older build still finds them.
  */
 @Serializable
 data class EQPreset(
@@ -50,23 +50,12 @@ fun EQLayer.sameSettings(o: EQLayer): Boolean {
     }
 }
 
-/** Takes [preset]'s settings, keeping this layer's id and name, and turns it on. */
-fun EQLayer.loading(preset: EQLayer): EQLayer {
-    val loaded = when (kind) {
-        LayerKind.PARAMETRIC -> copy(bands = preset.bands.map { it.copy(id = newId()) })
-        LayerKind.GRAPHIC10, LayerKind.GRAPHIC32 -> copy(kind = preset.kind, gains = preset.gains)
-        LayerKind.AUTO_EQ -> copy(bands = preset.bands, autoEq = preset.autoEq)
-        LayerKind.CROSSFEED -> copy(crossfeed = preset.crossfeed)
-    }
-    return loaded.copy(enabled = true)
-}
-
 /**
- * Built-in setups in the ⋯ menu. Loading one replaces the active group's EQs (with their on/off
- * switches), gain settings and crossfeed; the group keeps its name and its outputs.
+ * Built-in setups in the ⋯ menu. Loading one replaces the EQs in use (with their on/off
+ * switches), gain settings and crossfeed; a setup keeps its name.
  */
 data class Premade(val name: String, val layers: List<EQLayer>, val preamp: PreampSettings) {
-    /** [p] with this setup's EQs (fresh ids) and gain; its name and outputs stay. */
+    /** [p] with this setup's EQs (fresh ids) and gain; its name stays. */
     fun appliedTo(p: Profile): Profile = p.copy(
         layers = layers.map { l -> l.copy(id = newId(), bands = l.bands.map { it.copy(id = newId()) }) },
         preamp = preamp,

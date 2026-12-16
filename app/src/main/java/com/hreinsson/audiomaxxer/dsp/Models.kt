@@ -208,7 +208,7 @@ data class PreampSettings(
 @Serializable
 data class PinnedOutput(val uid: String, val name: String)
 
-// ---- Group (called Profile in code, as in the iOS app) ----
+// ---- Setup (called Profile in code, as in the iOS app; 0.1.0 called them groups) ----
 
 @Serializable
 data class Profile(
@@ -221,7 +221,7 @@ data class Profile(
      */
     val layers: List<EQLayer> = defaultLayers(),
     val preamp: PreampSettings = PreampSettings(),
-    /** Outputs that switch to this group when they connect. */
+    /** 0.1.0 groups: the outputs that switched to the group. Read only to move groups to setups per output. */
     val pinnedOutputs: List<PinnedOutput> = emptyList(),
 ) {
     /** The crossfeed to run, if its layer is on. */

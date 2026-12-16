@@ -238,9 +238,132 @@ static void test_drift_lock_through_ring(void) {
     CHECK(m.underruns == underrunsAfterLock, "no underruns once locked");
     CHECK_NEAR(m.driftPPM, 200, 60, "drift locked");
     CHECK_NEAR(m.bufferedMs, m.targetMs, 15, "buffer at target");
+    CHECK_NEAR(m.targetMs, 50, 1, "a smooth link keeps the base latency");
     CHECK(atomic_load(&rb.overflows) == 0, "ring never overflowed");
     amx_destroy(e);
     amx_ring_free(&rb);
+}
+
+// ---- bursty source (iOS 940d324: the jitter buffer follows bursts, fades at start and dropout) ----
+
+/// Frames appended by burst_produce, read by the engine through the source callbacks.
+typedef struct {
+    float *buf;
+    long cap, w, r;  // in samples (2 per frame)
+    float level;     // 0.5: DC (any step shows); else a 440 Hz sine of this amplitude
+    double phase;
+} burst_src;
+
+static void burst_init(burst_src *s, long frames) {
+    memset(s, 0, sizeof(*s));
+    s->cap = 2 * frames;
+    s->buf = calloc((size_t)s->cap, sizeof(float));
+    s->level = 0.3f;
+}
+
+static void burst_produce(burst_src *s, long frames) {
+    for (long i = 0; i < frames && s->w + 2 <= s->cap; i++) {
+        const float v = s->level == 0.5f ? s->level : (float)(s->level * sin(s->phase));
+        s->phase += 2 * M_PI * 440 / 48000;
+        s->buf[s->w++] = v;
+        s->buf[s->w++] = v;
+    }
+}
+
+static uint32_t bavail(void *c) { const burst_src *s = c; return (uint32_t)((s->w - s->r) / 2); }
+
+static uint32_t bpull(void *c, float *o, uint32_t n) {
+    burst_src *s = c;
+    uint32_t a = bavail(c), k = n < a ? n : a;
+    memcpy(o, s->buf + s->r, (size_t)k * 2 * sizeof(float));
+    memset(o + 2 * k, 0, (size_t)(n - k) * 2 * sizeof(float));
+    s->r += 2 * (long)k;
+    return k;
+}
+
+static void bdiscard(void *c, uint32_t n) {
+    burst_src *s = c;
+    s->r += 2 * (long)n;
+    if (s->r > s->w) s->r = s->w;
+}
+
+static amx_engine *burst_engine(burst_src *s) {
+    amx_engine *e = amx_create(48000, 48000, 8192);
+    amx_set_source(e, bpull, bavail, bdiscard, s);
+    amx_params p;
+    amx_design_params(NULL, 0, 48000, 0, 0, 0, 0, &p);
+    amx_set_params(e, &p);
+    return e;
+}
+
+/// Smooth 10 ms deliveries, but a 150 ms stall every 3 s: only the first may run dry.
+static void test_learns_from_a_stall(void) {
+    burst_src s;
+    burst_init(&s, 48000 * 13);
+    amx_engine *e = burst_engine(&s);
+    float l[240], r[240];
+    long rendered = 0, due = 0;
+    uint32_t afterFirst = 0;
+    while (rendered < 48000 * 12) {
+        const long t = rendered % (48000 * 3);
+        const int stalled = t >= 48000 && t < 48000 + 7200;
+        if (!stalled && rendered - due >= 480) { burst_produce(&s, rendered - due); due = rendered; }
+        amx_render(e, l, r, 240);
+        rendered += 240;
+        if (rendered == 48000 * 3) { amx_meters m; amx_read_meters(e, &m, 0); afterFirst = m.underruns; }
+    }
+    amx_meters m;
+    amx_read_meters(e, &m, 0);
+    CHECK(afterFirst <= 1, "the first stall runs dry at most once");
+    CHECK(m.underruns == afterFirst, "later stalls are absorbed");
+    amx_destroy(e);
+    free(s.buf);
+}
+
+/// 4096-frame bursts while rendering 5 ms blocks: settles within a few bursts, latency bounded.
+static void test_bursty_source_settles(void) {
+    burst_src s;
+    burst_init(&s, 48000 * 11);
+    amx_engine *e = burst_engine(&s);
+    float l[240], r[240];
+    long rendered = 0, bursts = 0;
+    uint32_t at2s = 0;
+    while (rendered < 48000 * 10) {
+        if (rendered / 4096 >= bursts) { burst_produce(&s, 4096); bursts++; }
+        amx_render(e, l, r, 240);
+        rendered += 240;
+        if (rendered / 240 == 48000 * 2 / 240) { amx_meters m; amx_read_meters(e, &m, 0); at2s = m.underruns; }
+    }
+    amx_meters m;
+    amx_read_meters(e, &m, 0);
+    CHECK(at2s <= 4, "settles within a few bursts");
+    CHECK(m.underruns == at2s, "no underruns once settled");
+    CHECK(m.targetMs < 260, "latency stays bounded");
+    amx_destroy(e);
+    free(s.buf);
+}
+
+/// Starting fades in and running dry fades out: no hard steps.
+static void test_no_steps_at_start_and_dropout(void) {
+    burst_src s;
+    burst_init(&s, 48000);
+    s.level = 0.5f;
+    amx_engine *e = burst_engine(&s);
+    burst_produce(&s, 48000);
+    const int blocks = 48000 * 3 / 2 / 240;
+    float *out = calloc((size_t)blocks * 240, sizeof(float));
+    float r[240];
+    for (int b = 0; b < blocks; b++) amx_render(e, out + b * 240, r, 240);
+    float maxJump = 0;
+    for (int i = 1; i < blocks * 240; i++) {
+        const float j = fabsf(out[i] - out[i - 1]);
+        if (j > maxJump) maxJump = j;
+    }
+    CHECK(peak(out, 0, blocks * 240) > 0.49f, "it played");
+    CHECK(maxJump < 0.05f, "no step bigger than a 5 ms ramp's");
+    free(out);
+    amx_destroy(e);
+    free(s.buf);
 }
 
 int main(void) {
@@ -251,6 +374,9 @@ int main(void) {
     test_crossfeed();
     test_ring();
     test_drift_lock_through_ring();
+    test_learns_from_a_stall();
+    test_bursty_source_settles();
+    test_no_steps_at_start_and_dropout();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

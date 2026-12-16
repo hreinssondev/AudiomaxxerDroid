@@ -141,6 +141,30 @@ object AmxIcons {
         moveTo(9f, 15f); arcTo(3f, 3f, 0f, true, true, 15f, 15f); arcTo(3f, 3f, 0f, true, true, 9f, 15f)
     }
 
+    val info = icon("info", fills = listOf({ dot(12f, 7.6f, 1.3f) })) {
+        moveTo(3f, 12f); arcTo(9f, 9f, 0f, true, true, 21f, 12f); arcTo(9f, 9f, 0f, true, true, 3f, 12f)
+        moveTo(12f, 11f); lineTo(12f, 17f)
+    }
+
+    val bolt = icon("bolt") {
+        moveTo(13.5f, 2.5f); lineTo(5f, 13.5f); lineTo(11.5f, 13.5f); lineTo(10.5f, 21.5f); lineTo(19f, 10f); lineTo(12.5f, 10f); close()
+    }
+
+    val bluetooth = icon("bluetooth") {
+        moveTo(6.5f, 7.5f); lineTo(17f, 16.5f); lineTo(12f, 21f); lineTo(12f, 3f); lineTo(17f, 7.5f); lineTo(6.5f, 16.5f)
+    }
+
+    val usb = icon("usb", fills = listOf({ dot(12f, 19.5f, 2f) })) {
+        moveTo(12f, 3f); lineTo(12f, 18f)
+        moveTo(9.5f, 5.5f); lineTo(12f, 3f); lineTo(14.5f, 5.5f)
+        moveTo(12f, 14f); lineTo(7f, 11f); lineTo(7f, 8f)
+        moveTo(12f, 12f); lineTo(17f, 9f); lineTo(17f, 7f)
+    }
+
+    val stop = icon("stop") {
+        moveTo(6.5f, 6.5f); lineTo(17.5f, 6.5f); lineTo(17.5f, 17.5f); lineTo(6.5f, 17.5f); close()
+    }
+
     val warning = icon("warning", fills = listOf({ dot(12f, 17f, 1.2f) })) {
         moveTo(12f, 3.5f); lineTo(21.5f, 20f); lineTo(2.5f, 20f); close()
         moveTo(12f, 9.5f); lineTo(12f, 14f)

@@ -38,6 +38,11 @@ JNIEXPORT jint JNICALL FN(nDeviceId)(JNIEnv *env, jobject thiz, jlong h) {
     return amx_host_device_id(HOST(h));
 }
 
+JNIEXPORT void JNICALL FN(nSetDevice)(JNIEnv *env, jobject thiz, jlong h, jint deviceId) {
+    (void)env; (void)thiz;
+    amx_host_set_device(HOST(h), deviceId);
+}
+
 JNIEXPORT jint JNICALL FN(nRate)(JNIEnv *env, jobject thiz, jlong h) {
     (void)env; (void)thiz;
     return amx_host_rate(HOST(h));

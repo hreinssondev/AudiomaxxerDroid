@@ -28,6 +28,7 @@ struct amx_host {
     int32_t channels;
     _Atomic int32_t needsRestart;
     int32_t muted;
+    int32_t device;          // the chosen output device, 0: Android's choice
 
     float l[HOST_MAX], r[HOST_MAX];
     float cap[2 * HOST_MAX];  // capture thread only
@@ -140,6 +141,7 @@ int32_t amx_host_start(amx_host *h) {
         return res;
     }
     AAudioStreamBuilder_setDirection(b, AAUDIO_DIRECTION_OUTPUT);
+    AAudioStreamBuilder_setDeviceId(b, h->device > 0 ? h->device : AAUDIO_UNSPECIFIED);
     AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_FLOAT);
     AAudioStreamBuilder_setChannelCount(b, 2);
     AAudioStreamBuilder_setSharingMode(b, AAUDIO_SHARING_MODE_SHARED);
@@ -208,6 +210,12 @@ int32_t amx_host_device_id(amx_host *h) {
     const int32_t id = h->stream ? AAudioStream_getDeviceId(h->stream) : 0;
     pthread_mutex_unlock(&h->lock);
     return id;
+}
+
+void amx_host_set_device(amx_host *h, int32_t deviceId) {
+    pthread_mutex_lock(&h->lock);
+    h->device = deviceId > 0 ? deviceId : 0;
+    pthread_mutex_unlock(&h->lock);
 }
 
 int32_t amx_host_rate(amx_host *h) {

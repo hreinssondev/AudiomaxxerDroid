@@ -21,11 +21,13 @@ object NativeHost {
     private val handle: Long = nCreate()
     private val meterBuf = FloatArray(9)
 
-    /** Opens the output on the current device. Its sample rate, or a negative AAudio error. */
+    /** Opens the output on the chosen device ([setDevice]), else where Android plays media. Its sample rate, or a negative AAudio error. */
     fun start(): Int = nStart(handle)
     fun stop() = nStop(handle)
     val needsRestart: Boolean get() = nNeedsRestart(handle)
     val deviceId: Int get() = nDeviceId(handle)
+    /** The output device to open next (an AudioDeviceInfo id; 0: where Android plays media). */
+    fun setDevice(id: Int) = nSetDevice(handle, id)
     /** 0 while stopped. */
     val rate: Int get() = nRate(handle)
 
@@ -80,6 +82,7 @@ object NativeHost {
     private external fun nStop(h: Long)
     private external fun nNeedsRestart(h: Long): Boolean
     private external fun nDeviceId(h: Long): Int
+    private external fun nSetDevice(h: Long, deviceId: Int)
     private external fun nRate(h: Long): Int
     private external fun nPush(h: Long, buf: ByteBuffer, frames: Int)
     private external fun nPush16(h: Long, buf: ByteBuffer, frames: Int)

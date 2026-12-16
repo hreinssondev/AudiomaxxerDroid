@@ -1,8 +1,8 @@
 # Audiomaxxer for Android
 
 A system-wide equalizer for Android: the Android version of
-[Audiomaxxer](https://github.com/hreinssondev/Audiomaxxer) (iPhone). Same EQs, same groups,
-same DSP code.
+[Audiomaxxer](https://github.com/hreinssondev/Audiomaxxer) (iPhone). Same EQs, same setups
+per output, same DSP code.
 
 ## Download
 
@@ -42,8 +42,20 @@ Both survive reboots; they are lost on uninstall.
 
 Like the iPhone app: parametric EQ on a draggable graph (up to 16 bands, pinch for Q),
 10/32-band graphic EQ, AutoEq (8,000+ headphones), crossfeed, gain ±24 dB with the
-distortion guard, saved EQs per kind, groups that follow outputs (Bluetooth, USB, wired),
-Pre-made 1, and import of Equalizer APO / AutoEq `ParametricEQ.txt` text.
+distortion guard, Pre-made 1, and import of Equalizer APO / AutoEq `ParametricEQ.txt` text.
+
+**Setups per output.** Each output (phone speaker, wired, Bluetooth, USB) keeps its own saved
+setups. *Save setup for <output>* saves the settings in use as a new setup; *Setups* lists the
+output's setups (tap to load, long-press for Auto-load, Rename, Delete). Edits stay unsaved until
+saved (the save button next to the power button: overwrite or save as new). Whenever an output is
+used, or Audiomaxxer starts processing it, its **Auto-load** setup loads: the last one picked, or
+the one long-pressed → Auto-load. An output used for the first time asks whether to save the
+current settings for it. Groups and saved EQs from 0.1.0 move over by themselves.
+
+**Change Output.** Tap the status line: with the Full engine, pick the output it plays on (phone
+speaker, headphones, Bluetooth, USB) while Audiomaxxer keeps processing; connecting a new output
+follows Android again. *Other device…* opens Android's output switcher (Android 14+). The same menu
+has the engine and *Stop Audiomaxxer*.
 
 ## Build
 
@@ -67,9 +79,10 @@ Diagnostics while the Full engine runs: `adb logcat -s amx amx.full amx.sessions
 
 ## Layout
 
-- `app/src/main/cpp`: `dsp_core.c/h` (unchanged from iOS), filter design, the ring
+- `app/src/main/cpp`: `dsp_core.c/h` (unchanged from iOS; its jitter buffer follows bursts from
+  the capture, with fades at start and dropout), filter design, the ring
   buffer, the AAudio output host and JNI.
-- `app/src/main/java/.../dsp`: models, curves, AutoEq, distortion guard, presets.
+- `app/src/main/java/.../dsp`: models, setups per output, curves, AutoEq, distortion guard, pre-made setups.
 - `app/src/main/java/.../audio`: the two engines, session tracking, outputs, the
   foreground service.
 - `app/src/main/java/.../ui`: Compose UI and the app model.
