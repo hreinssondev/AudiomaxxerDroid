@@ -1,0 +1,38 @@
+Audiomaxxer is a system-wide equalizer. Turn it on, and the sound from every app (music, podcasts, videos) runs through your EQ before it plays on your phone speaker, headphones, Bluetooth or USB DAC.
+
+PARAMETRIC EQ
+Drag the bands on a large frequency graph: left and right for frequency, up and down for gain, pinch for Q. Peak, shelf and pass filters, up to 16 bands.
+
+GRAPHIC EQ
+10 or 32 bands with faders, ±12 dB.
+
+AUTOEQ
+Search more than 8,000 headphone corrections from the open-source AutoEq project and apply one with a tap.
+
+THREE EQS THAT ADD UP
+Use the parametric EQ, graphic EQ and AutoEq together, each with its own on/off switch. The graph shows each one and the combined curve. One button turns everything off to compare.
+
+CROSSFEED
+BS2B crossfeed for headphones, in three strengths, moves the stereo image in front of you.
+
+GAIN AND DISTORTION GUARD
+Set the gain from −24 to +24 dB. The distortion guard turns the bass down a little when it would distort badly, and leaves your gain as set.
+
+SETUPS FOR EACH OUTPUT
+Audiomaxxer keeps setups for each output (phone speaker, headphones, Bluetooth, USB DAC) and loads one by itself whenever that output is used. Keep several per output, save as new or overwrite, and choose which one loads by itself.
+
+CHANGE OUTPUT
+Move the EQ'd sound between the phone speaker, headphones, Bluetooth and USB from inside the app, without stopping the EQ.
+
+IMPORT
+Import Equalizer APO / ParametricEQ.txt text into the parametric EQ.
+
+TWO ENGINES
+• Simple works right away: Android's own audio effect on each app, with no delay. Its EQ is a close approximation, without crossfeed.
+• Full runs Audiomaxxer's own DSP, the same as on iPhone: exact EQ, crossfeed and the distortion guard, with a short delay (like Bluetooth). It needs a one-time command from a computer with USB debugging on; the app shows how. Apps that don't allow their sound to be captured play without the EQ in Full mode.
+
+Private by design: audio is processed on your phone and never recorded or sent. No accounts, ads or tracking. Android asks for the microphone and screen-recording permissions because the Full engine uses Android's playback capture; the microphone and screen are never used.
+
+Open source (MIT): the code and privacy policy are on GitHub at github.com/hreinssondev/AudiomaxxerDroid. Also on iPhone: search for Audiomaxxer on the App Store.
+
+Requires Android 10 or newer.

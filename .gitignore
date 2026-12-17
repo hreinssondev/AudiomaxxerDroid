@@ -10,3 +10,5 @@ captures/
 *.aab
 .DS_Store
 tests/native/build/
+*.jks
+*.keystore

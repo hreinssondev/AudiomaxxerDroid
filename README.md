@@ -77,6 +77,11 @@ Ship a new version (bumps the version, tests, builds, tags and publishes the Git
 
 Diagnostics while the Full engine runs: `adb logcat -s amx amx.full amx.sessions`.
 
+Releases: `./release.sh <version> "<notes>"` publishes the APK on GitHub (signed with this Mac's debug key);
+`./play.sh` builds the App Bundle for Google Play, signed with the upload key (`~/.android/audiomaxxer-upload.jks`,
+password in the macOS Keychain). Store listing, graphics and the Play Console checklist: `PlayStore/`.
+Privacy policy: [PRIVACY.md](PRIVACY.md).
+
 ## Layout
 
 - `app/src/main/cpp`: `dsp_core.c/h` (unchanged from iOS; its jitter buffer follows bursts from

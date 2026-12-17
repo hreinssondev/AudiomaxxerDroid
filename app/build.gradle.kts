@@ -24,12 +24,28 @@ android {
         }
     }
 
+    signingConfigs {
+        // Google Play upload key (./play.sh): kept outside the repo, its password comes from the
+        // macOS Keychain. Google re-signs the bundle with the app signing key it keeps.
+        create("upload") {
+            storeFile = file(System.getenv("AMX_UPLOAD_KEYSTORE")
+                ?: "${System.getProperty("user.home")}/.android/audiomaxxer-upload.jks")
+            storePassword = System.getenv("AMX_UPLOAD_PASSWORD")
+            keyAlias = "upload"
+            keyPassword = System.getenv("AMX_UPLOAD_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the debug key so the APK can be shared and installed directly.
-            signingConfig = signingConfigs.getByName("debug")
+            // GitHub APKs (release.sh) are signed with the debug key so they can be shared and
+            // installed directly; -Pplay (play.sh) signs with the Play upload key instead.
+            signingConfig = signingConfigs.getByName(
+                if (providers.gradleProperty("play").isPresent) "upload" else "debug")
+            // Native symbols in the bundle, so Play Console can read native crash reports.
+            ndk { debugSymbolLevel = "SYMBOL_TABLE" }
         }
     }
 

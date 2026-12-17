@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<!-- The Play Store feature graphic (1024×500), in the style of the iOS header (Audiomaxxer/AppStore/header.html).
+     Render: see README.md. -->
+<html><head><meta charset="utf-8"><style>
+  html, body { margin: 0; width: 1024px; height: 500px; overflow: hidden; background: #0a0d12;
+    font-family: -apple-system, "SF Pro Display", "Helvetica Neue", sans-serif; }
+  .stage { position: absolute; inset: 0; overflow: hidden;
+    background:
+      radial-gradient(ellipse 520px 330px at 74% 52%, rgba(77,219,194,0.20), rgba(77,219,194,0) 70%),
+      radial-gradient(ellipse 420px 260px at 8% 95%, rgba(120,90,255,0.12), rgba(0,0,0,0) 70%),
+      radial-gradient(ellipse 420px 260px at 40% 0%, rgba(60,150,255,0.10), rgba(0,0,0,0) 70%),
+      linear-gradient(180deg, #0c1118 0%, #0a0d12 60%, #080a0e 100%); }
+  svg.art { position: absolute; inset: 0; }
+  .text { position: absolute; left: 64px; top: 50%; transform: translateY(-50%); }
+  .text img { width: 104px; height: 104px; border-radius: 24px; display: block;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.08); }
+  h1 { margin: 26px 0 0; color: #fff; font-size: 64px; font-weight: 700; letter-spacing: -1.5px; line-height: 1; }
+  p { margin: 14px 0 0; color: #4ddbc2; font-size: 27px; font-weight: 600; letter-spacing: -0.3px; }
+  p.sub { margin-top: 10px; color: #9aa3ad; font-size: 20px; font-weight: 500; letter-spacing: 0; }
+  .phone { position: absolute; width: 236px; height: 472px; border-radius: 36px; background: #1b1e24; padding: 8px;
+    box-sizing: border-box; box-shadow: 0 0 0 2px #2c3038, 0 30px 70px rgba(0,0,0,0.65), 0 0 60px rgba(77,219,194,0.10); }
+  .phone img { width: 100%; height: 100%; border-radius: 29px; display: block; object-fit: cover; object-position: top; }
+  .p1 { left: 724px; top: 58px; z-index: 3; }
+  .p2 { left: 560px; top: 92px; transform: rotate(-7deg) scale(0.9); z-index: 2; filter: brightness(0.72); }
+</style></head><body><div class="stage">
+<svg class="art" width="1024" height="500" viewBox="0 0 1024 500">
+  <defs>
+    <filter id="glow" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4ddbc2" stop-opacity="0.14"/><stop offset="1" stop-color="#4ddbc2" stop-opacity="0"/></linearGradient>
+    <linearGradient id="fade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0.18"/><stop offset="0.45" stop-color="#fff" stop-opacity="0.35"/><stop offset="1" stop-color="#fff" stop-opacity="1"/></linearGradient>
+    <mask id="m"><rect width="1024" height="500" fill="url(#fade)"/></mask>
+  </defs>
+  <g id="grid" stroke="#ffffff" stroke-opacity="0.045" stroke-width="1"></g>
+  <g mask="url(#m)"><path id="area" fill="url(#fill)"/>
+    <path id="curve" fill="none" stroke="#4ddbc2" stroke-width="3.5" stroke-linecap="round" filter="url(#glow)"/><g id="nodes"></g></g>
+</svg>
+<div class="text">
+  <img src="icon-512.png">
+  <h1>Audiomaxxer</h1>
+  <p>System-wide EQ for every app</p>
+  <p class="sub">Parametric · Graphic · AutoEq · Crossfeed</p>
+</div>
+<div class="phone p2"><img src="screenshot-3.jpg"></div>
+<div class="phone p1"><img src="screenshot-1.jpg"></div>
+</div>
+<script>
+  // The header's EQ curve: log frequency, peaking bands in the app's band colours.
+  const W = 1024, H = 500, mid = 290, dBpx = 13, fMin = 20, fMax = 20000;
+  const x = f => W * Math.log(f / fMin) / Math.log(fMax / fMin);
+  const bands = [[45, 7.5, 0.7, '#ff9f0a'], [150, 2.5, 1.0, '#ffd60a'], [1000, -2.5, 1.2, '#30d158'],
+                 [3600, 4, 1.4, '#40b0ff'], [9000, -3.5, 1.0, '#bf7bff']];
+  const g = f => bands.reduce((s, [fc, gn, q]) => s + gn * Math.exp(-Math.pow(Math.log2(f / fc) * q * 1.2, 2)), 0);
+  const pts = [];
+  for (let i = 0; i <= 300; i++) { const f = fMin * Math.pow(fMax / fMin, i / 300); pts.push([x(f), mid - g(f) * dBpx]); }
+  const d = 'M' + pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' L');
+  document.getElementById('curve').setAttribute('d', d);
+  document.getElementById('area').setAttribute('d', d + ` L${W},${H} L0,${H} Z`);
+  const grid = document.getElementById('grid');
+  for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) grid.insertAdjacentHTML('beforeend', `<line x1="${x(f)}" y1="0" x2="${x(f)}" y2="${H}"/>`);
+  for (const db of [-12, -6, 0, 6, 12]) grid.insertAdjacentHTML('beforeend', `<line x1="0" y1="${mid - db * dBpx}" x2="${W}" y2="${mid - db * dBpx}"/>`);
+  for (const [fc, , , c] of bands) {
+    const cx = x(fc), cy = mid - g(fc) * dBpx;
+    if (cx < 520) continue; // no dots behind the name
+    document.getElementById('nodes').insertAdjacentHTML('beforeend', `<circle cx="${cx}" cy="${cy}" r="14" fill="${c}" fill-opacity="0.18"/><circle cx="${cx}" cy="${cy}" r="8" fill="${c}" stroke="#0a0d12" stroke-width="2.5"/>`);
+  }
+</script></body></html>
