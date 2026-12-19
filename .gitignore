@@ -12,3 +12,6 @@ captures/
 tests/native/build/
 *.jks
 *.keystore
+
+# Claude Code worktrees (copies of this repo)
+.claude/worktrees/

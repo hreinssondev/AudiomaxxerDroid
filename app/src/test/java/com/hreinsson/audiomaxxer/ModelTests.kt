@@ -285,6 +285,31 @@ class ProfileTests {
         assertNull("only while Last used is checked", unchecked.checkSetupLikeAutoSave())
     }
 
+    @Test fun useAnotherOutputsSetup() {
+        val bass = Profile(name = "Bass", preamp = PreampSettings(gainDB = -4.0))
+        val warm = Profile(name = "Warm", preamp = PreampSettings(gainDB = -2.0))
+        val d = Setups.defaultSetup()
+        val pods = withLastUsed(warm, bass, bass).copy(uid = "8:pods", name = "AirPods")
+        fun here(vararg saved: Profile) = OutputConfigs("2:", "Speaker", listOf(d) + saved, d.id, defaultID = d.id)
+        assertEquals("a saved setup keeps its name", Setups.UsePlan.Add("Bass"), Setups.usePlan(here(), pods, bass))
+        val otherBass = Profile(name = "Bass", preamp = PreampSettings(gainDB = 1.0))
+        assertEquals("a taken name says where it came from", Setups.UsePlan.Add("Bass (AirPods)"),
+            Setups.usePlan(here(otherBass), pods, bass))
+        assertEquals("numbered if that is taken too", Setups.UsePlan.Add("Bass (AirPods) 2"),
+            Setups.usePlan(here(otherBass, otherBass.copy(id = "x", name = "Bass (AirPods)")), pods, bass))
+        val twin = bass.copy(id = "twin", name = "Mine")
+        assertEquals("one that sounds the same is checked", Setups.UsePlan.Check(twin.id), Setups.usePlan(here(twin), pods, bass))
+        assertEquals("Last used becomes Last used", Setups.UsePlan.LastUsed, Setups.usePlan(here(), pods, pods.autoSave!!))
+        val hereLast = withLastUsed(warm, null).copy(uid = "2:", name = "Speaker")
+        assertEquals("…unless this Last used sounds the same", Setups.UsePlan.Check(hereLast.autoSaveID!!),
+            Setups.usePlan(hereLast, pods, pods.autoSave!!))
+        assertEquals("a saved setup is never matched to this Last used", Setups.UsePlan.Add("Warm"),
+            Setups.usePlan(hereLast, pods.copy(configs = pods.configs + warm), warm))
+        val podsDefault = pods.configs.first { pods.isDefault(it.id) }
+        assertEquals("Default: this output's Default", Setups.UsePlan.Check(hereLast.defaultID!!),
+            Setups.usePlan(hereLast, pods, podsDefault))
+    }
+
     @Test fun withDefault() {
         val one = Profile(name = "1", preamp = PreampSettings(gainDB = 2.0))
         val old = OutputConfigs("8:aa", "Buds", listOf(one), activeID = one.id)

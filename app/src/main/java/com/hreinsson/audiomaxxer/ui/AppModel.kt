@@ -322,15 +322,18 @@ object AppModel {
     }
 
     /** Puts the settings in use into the output's Auto-save (made if there is none), started from the checked setup, and checks it. */
-    private fun startAutoSave(o: Int) {
-        val out = outputs[o]
-        val source = out.active
+    private fun startAutoSave(o: Int) =
         // Layer ids stay, so the screen stays on the EQ being edited.
-        val a = current.copy(id = out.autoSaveID ?: newId(), name = Setups.AUTO_SAVE_NAME, pinnedOutputs = emptyList())
+        setAutoSave(o, current, source = outputs[o].active.id)
+
+    /** Makes [p] the Auto-save of output [o] (the output in use), made if there is none, started from setup [source]; checks and loads it. */
+    private fun setAutoSave(o: Int, p: Profile, source: String?) {
+        val out = outputs[o]
+        val a = p.copy(id = out.autoSaveID ?: newId(), name = Setups.AUTO_SAVE_NAME, pinnedOutputs = emptyList())
         val configs = out.configs.toMutableList()
         val i = configs.indexOfFirst { it.id == a.id }
         if (i >= 0) configs[i] = a else configs.add(minOf(1, configs.size), a)
-        setOutput(o, out.copy(configs = configs, autoSaveID = a.id, autoSaveSourceID = source.id, activeID = a.id))
+        setOutput(o, out.copy(configs = configs, autoSaveID = a.id, autoSaveSourceID = source, activeID = a.id))
         current = a
         Log.i(TAG, "${a.name} for $outputName")
     }
@@ -391,6 +394,34 @@ object AppModel {
         setOutput(o, outputs[o].copy(activeID = id))
         if (uid == outputUID) current = outputs[o].active
         checkSetupLikeAutoSave(o)
+        changed()
+    }
+
+    /**
+     * Uses setup [id] of another output ([uid]) on the current output, loaded now; the other output
+     * keeps its own ([Setups.usePlan]): a setup here that sounds the same is checked; another
+     * output's Auto-save becomes this output's Auto-save (replacing it, with no setup it started
+     * from); a saved setup is copied into this output's setups, checked.
+     */
+    fun useOnCurrentOutput(id: String, uid: String) {
+        val o = outputIndex
+        if (uid == outputUID || o < 0) return
+        val from = outputs.firstOrNull { it.uid == uid } ?: return
+        val source = from.configs.firstOrNull { it.id == id } ?: return
+        val p = source.copy(pinnedOutputs = emptyList(), layers = source.layers.map { it.copy(id = newId()) })
+        when (val plan = Setups.usePlan(outputs[o], from, source)) {
+            is Setups.UsePlan.Check -> return selectConfig(plan.id, outputUID)
+            Setups.UsePlan.LastUsed -> {
+                setAutoSave(o, p, source = null)
+                Log.i(TAG, "${from.name}'s Last used is Last used for $outputName")
+            }
+            is Setups.UsePlan.Add -> {
+                val c = p.copy(id = newId(), name = plan.name)
+                setOutput(o, outputs[o].copy(configs = outputs[o].configs + c, activeID = c.id))
+                current = c
+                Log.i(TAG, "${from.name}'s ${source.name} -> ${c.name} for $outputName")
+            }
+        }
         changed()
     }
 

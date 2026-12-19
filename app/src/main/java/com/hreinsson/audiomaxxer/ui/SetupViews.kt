@@ -124,7 +124,9 @@ private fun Capsule(enabled: Boolean, modifier: Modifier, wide: Boolean = false,
 
 /**
  * The current output's setups: Default, the Auto-save, the saved ones. Tap one to load it as
- * saved; long-press a saved one to rename or delete it, the Auto-save to delete it.
+ * saved; long-press a saved one to rename or delete it, the Auto-save to delete it. Below, the
+ * other outputs' Last used and saved setups: tap one to use it on the current output
+ * ([AppModel.useOnCurrentOutput]).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -140,6 +142,10 @@ private fun ConfigList(done: () -> Unit) {
             Text(if (m.outputUID.isEmpty()) "No output yet." else "Nothing saved for ${m.outputName} yet.",
                 style = Type.subhead, color = Theme.secondary, modifier = Modifier.padding(12.dp, 0.dp, 12.dp, 8.dp))
             return@Column
+        }
+        // Other outputs with a Last used or saved setups, and those (not Default).
+        val others = m.outputs.filter { it.uid != m.outputUID }.mapNotNull { o ->
+            o.configs.filter { !o.isDefault(it.id) }.takeIf { it.isNotEmpty() }?.let { o to it }
         }
         Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             output.configs.forEach { p ->
@@ -170,8 +176,26 @@ private fun ConfigList(done: () -> Unit) {
                     }
                 }
             }
+            others.forEach { (o, setups) ->
+                Text("FROM ${o.name.uppercase()}", style = Type.sectionLabel, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 12.dp, top = 8.dp, end = 12.dp))
+                setups.forEach { p ->
+                    Row(
+                        Modifier.fillMaxWidth().height(52.dp)
+                            .clickable { m.useOnCurrentOutput(p.id, o.uid); done() }
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(o.displayName(p), style = Type.body, color = Theme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(p.summary, style = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
         }
-        Text("The checked one loads whenever ${m.outputName} is used. Changes go into Last used; setups stay as saved. Long-press to rename or delete.",
+        Text("The checked one loads whenever ${m.outputName} is used. Changes go into Last used; setups stay as saved. Long-press to rename or delete." +
+            if (others.isEmpty()) "" else " Tap another output's setup or Last used to use it here; that output keeps its own.",
             style = Type.caption2.copy(color = Theme.tertiary), modifier = Modifier.padding(12.dp, 4.dp))
     }
     renaming?.let { p ->
@@ -183,14 +207,15 @@ private fun ConfigList(done: () -> Unit) {
 
 private const val SETUPS_HELP = "Every output starts on Default: flat, everything off. Changing anything leaves your setups as they are: " +
     "the change goes into the output's “Last used”, which keeps every change from then on. Tap a setup to go back to it as saved; " +
-    "changing it then replaces Last used. When Last used sounds the same as a saved setup again, that setup is checked instead. " +
+    "changing it then replaces Last used. Tap another output's setup to use it on the output in use: a saved setup is copied there, " +
+    "a Last used becomes its Last used. The other output keeps its own. When Last used sounds the same as a saved setup again, that setup is checked instead. " +
     "Whenever an output is used, the last setup used on it loads. Tap ⋯ on a setup to rename, duplicate or delete it."
 
 /**
  * The save button and ⋯ → Saved Setups: saving the settings in use (the Auto-save over the setup
  * it started from, or as a new one), then the output in use and every output with saved setups.
- * Tap a setup to check it (the output in use loads it now, as saved; another output the next time
- * it is used).
+ * Tap a setup of the output in use to load it as saved; tap another output's setup to use it on the
+ * output in use ([AppModel.useOnCurrentOutput]).
  */
 @Composable
 fun SetupsSheet(done: () -> Unit) {
@@ -230,7 +255,7 @@ fun SetupsSheet(done: () -> Unit) {
             outputs.forEach { o ->
                 Spacer(Modifier.height(10.dp))
                 OutputHeader(o.uid, o.name, inUse = o.uid == m.outputUID)
-                ConfigRows(o, rename = { renaming = o.uid to it })
+                ConfigRows(o, inUse = o.uid == m.outputUID, rename = { renaming = o.uid to it })
                 if (o.uid == outputs.last().uid) SectionFooter(SETUPS_HELP)
             }
             Spacer(Modifier.height(24.dp))
@@ -292,7 +317,7 @@ private fun ActionRow(text: String, icon: androidx.compose.ui.graphics.vector.Im
 
 /** An output's setups. Default stays as it is; the Auto-save keeps its name. */
 @Composable
-private fun ConfigRows(o: OutputConfigs, rename: (Profile) -> Unit) {
+private fun ConfigRows(o: OutputConfigs, inUse: Boolean, rename: (Profile) -> Unit) {
     val m = AppModel
     var menuFor by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().background(Theme.panel, RoundedCornerShape(14.dp))) {
@@ -300,7 +325,9 @@ private fun ConfigRows(o: OutputConfigs, rename: (Profile) -> Unit) {
             if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = Color.White.copy(alpha = 0.06f))
             val isDefault = o.isDefault(p.id)
             Row(
-                Modifier.fillMaxWidth().clickable { m.selectConfig(p.id, o.uid) }
+                Modifier.fillMaxWidth().clickable {
+                    if (inUse || m.outputUID.isEmpty()) m.selectConfig(p.id, o.uid) else m.useOnCurrentOutput(p.id, o.uid)
+                }
                     .padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = if (isDefault) 16.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {

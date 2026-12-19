@@ -110,6 +110,39 @@ object Setups {
         return if (numbered || fromGroup == DEFAULT_NAME) nextConfigName(taken) else fromGroup
     }
 
+    /** What using another output's setup on the output in use does: see [usePlan]. */
+    sealed interface UsePlan {
+        /** The output in use has a setup that sounds the same: check it. */
+        data class Check(val id: String) : UsePlan
+        /** Another output's Auto-save: it becomes this output's Auto-save, replacing it. */
+        object LastUsed : UsePlan
+        /** A saved setup: a copy named [name] joins this output's setups, checked. */
+        data class Add(val name: String) : UsePlan
+    }
+
+    /**
+     * Using [source], a setup of another output [from], on the output in use [here]. A setup here
+     * that sounds the same is checked (its Auto-save only when [source] is an Auto-save). Otherwise
+     * an Auto-save becomes this output's Auto-save; a saved setup is copied, keeping its name unless
+     * [here] has one by that name, then "<name> (<other output>)" (numbered if that is taken too);
+     * Default gets the next number.
+     */
+    fun usePlan(here: OutputConfigs, from: OutputConfigs, source: Profile): UsePlan {
+        val fromAutoSave = from.isAutoSave(source.id)
+        val same = here.configs.firstOrNull { !here.isAutoSave(it.id) && sameSettings(it, source) }
+            ?: here.autoSave?.takeIf { fromAutoSave && sameSettings(it, source) }
+        if (same != null) return UsePlan.Check(same.id)
+        if (fromAutoSave) return UsePlan.LastUsed
+        val taken = here.configs.map { it.name }
+        if (from.isDefault(source.id)) return UsePlan.Add(nextConfigName(taken))
+        if (source.name !in taken) return UsePlan.Add(source.name)
+        val base = "${source.name} (${from.name})"
+        var name = base
+        var n = 2
+        while (name in taken) name = "$base ${n++}"
+        return UsePlan.Add(name)
+    }
+
     /** Whether two setups sound the same: EQs (and their on/off), gain, guard and crossfeed. */
     fun sameSettings(a: Profile, b: Profile): Boolean =
         a.preamp == b.preamp && a.layers.size == b.layers.size &&
