@@ -50,7 +50,9 @@ and whenever an output is used, the last setup used on it loads. A new output st
 change goes into the output's **Last used**, shown with the setup it started from, e.g.
 *Last used (2 edit)*; when it sounds the same as a saved setup again, that setup is checked
 instead. *Save setup for <output>* saves the settings in use as a new setup; *Setups* lists the
-output's setups (tap to load, long-press to rename or delete); ⋯ → *Saved Setups* shows every
+output's setups (tap to load, long-press to rename or delete), then the other outputs' setups and
+*Last used*: tap one to use it on the output in use (a saved setup is copied there, a Last used
+becomes its Last used; the other output keeps its own). ⋯ → *Saved Setups* shows every
 output's. A new install starts with the parametric EQ on. Groups and saved EQs from 0.1.0, and
 0.2.0's setups, move over by themselves.
 
