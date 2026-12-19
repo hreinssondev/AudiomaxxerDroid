@@ -1,3 +1,3 @@
 <en-GB>
-First Play Store release: parametric and graphic EQ, AutoEq, crossfeed, setups for each output with Auto-load, and Change Output.
+First Play Store release: parametric and graphic EQ, AutoEq, crossfeed, setups for each output (each loads the setup last used on it), Change Output, and a How to use page.
 </en-GB>

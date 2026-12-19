@@ -42,15 +42,17 @@ Both survive reboots; they are lost on uninstall.
 
 Like the iPhone app: parametric EQ on a draggable graph (up to 16 bands, pinch for Q),
 10/32-band graphic EQ, AutoEq (8,000+ headphones), crossfeed, gain ±24 dB with the
-distortion guard, Pre-made 1, and import of Equalizer APO / AutoEq `ParametricEQ.txt` text.
+distortion guard, import of Equalizer APO / AutoEq `ParametricEQ.txt` text, and a *How to use* page (⋯ menu).
 
-**Setups per output.** Each output (phone speaker, wired, Bluetooth, USB) keeps its own saved
-setups. *Save setup for <output>* saves the settings in use as a new setup; *Setups* lists the
-output's setups (tap to load, long-press for Auto-load, Rename, Delete). Edits stay unsaved until
-saved (the save button next to the power button: overwrite or save as new). Whenever an output is
-used, or Audiomaxxer starts processing it, its **Auto-load** setup loads: the last one picked, or
-the one long-pressed → Auto-load. An output used for the first time asks whether to save the
-current settings for it. Groups and saved EQs from 0.1.0 move over by themselves.
+**Setups per output.** Each output (phone speaker, wired, Bluetooth, USB) keeps its own setups,
+and whenever an output is used, the last setup used on it loads. A new output starts on **Default**
+(flat, everything off: nothing applied). Changing anything leaves saved setups as they are: the
+change goes into the output's **Last used**, shown with the setup it started from, e.g.
+*Last used (2 edit)*; when it sounds the same as a saved setup again, that setup is checked
+instead. *Save setup for <output>* saves the settings in use as a new setup; *Setups* lists the
+output's setups (tap to load, long-press to rename or delete); ⋯ → *Saved Setups* shows every
+output's. A new install starts with the parametric EQ on. Groups and saved EQs from 0.1.0, and
+0.2.0's setups, move over by themselves.
 
 **Change Output.** Tap the status line: with the Full engine, pick the output it plays on (phone
 speaker, headphones, Bluetooth, USB) while Audiomaxxer keeps processing; connecting a new output

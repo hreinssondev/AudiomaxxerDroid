@@ -40,7 +40,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,7 +47,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,10 +79,9 @@ import com.hreinsson.audiomaxxer.audio.EngineKind
 import com.hreinsson.audiomaxxer.audio.Outputs
 import com.hreinsson.audiomaxxer.dsp.EQLayer
 import com.hreinsson.audiomaxxer.dsp.LayerKind
-import com.hreinsson.audiomaxxer.dsp.Premade
 import kotlinx.coroutines.delay
 
-enum class Sheet { SETUPS, ENGINE, AUTO_EQ, IMPORT }
+enum class Sheet { SETUPS, HOW_TO_USE, ENGINE, AUTO_EQ, IMPORT }
 
 /**
  * The EQ screen: Save setup | Setups for the output's setups, the gain, the selected EQ's graph
@@ -97,11 +94,13 @@ fun MainScreen() {
     var selectedLayerId by remember { mutableStateOf<String?>(null) }
     var selectedBand by remember { mutableIntStateOf(0) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
-    var loadingPremade by remember { mutableStateOf<Premade?>(null) }
 
     val active = m.active
     val layer = active.layers.firstOrNull { it.id == selectedLayerId } ?: active.layers[0]
     val off = m.bypass
+    // Everything but the power button, the OFF pill and the graph (whose curves dim themselves)
+    // fades while the EQ is off.
+    val dim by animateFloatAsState(if (off) 0.35f else 1f, tween(70), label = "dim")
 
     // Another setup: back to its parametric EQ, unless it has the EQ being edited (the same
     // settings saved as a new setup keep their ids).
@@ -116,7 +115,7 @@ fun MainScreen() {
         selectedBand = 0
     }
 
-    // While the EQ is off, only the save, power and ⋯ buttons, Save setup | Setups, the "EQ off"
+    // While the EQ is off, only the save, power and ⋯ buttons, Save setup | Setups, the OFF
     // pill, the status line and the EQ dropdown can be touched.
     Column(
         Modifier
@@ -128,13 +127,14 @@ fun MainScreen() {
     ) {
         Header(
             off = off,
+            dim = dim,
             openEngine = { sheet = Sheet.ENGINE },
             openSetups = { sheet = Sheet.SETUPS },
             openImport = { sheet = Sheet.IMPORT },
-            loadPremade = { loadingPremade = it },
+            openHowToUse = { sheet = Sheet.HOW_TO_USE },
         )
-        ConfigButtons()
-        Locked(off) { PreGainBar() }
+        Box(Modifier.alpha(dim)) { ConfigButtons() }
+        Locked(off, Modifier.alpha(dim)) { PreGainBar() }
         Box(Modifier.padding(horizontal = 10.dp).fillMaxWidth().height(280.dp)) {
             Locked(off) {
                 EQGraph(
@@ -158,14 +158,14 @@ fun MainScreen() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(AmxIcons.power, null, tint = Theme.primary, modifier = Modifier.size(15.dp))
-                    Text("EQ off", style = Type.subhead, fontWeight = FontWeight.SemiBold, color = Theme.primary)
+                    Icon(AmxIcons.power, null, tint = Theme.secondary, modifier = Modifier.size(15.dp))
+                    Text("OFF", style = Type.subhead, fontWeight = FontWeight.SemiBold, color = Theme.secondary)
                 }
             }
         }
         // Stays usable while the EQ is off.
-        LayerPicker(layer, ::select)
-        Locked(off, Modifier.weight(1f)) {
+        Box(Modifier.alpha(dim)) { LayerPicker(layer, ::select) }
+        Locked(off, Modifier.weight(1f).alpha(dim)) {
             Column(
                 Modifier
                     .fillMaxSize()
@@ -185,33 +185,13 @@ fun MainScreen() {
         }
     }
 
-    loadingPremade?.let { p ->
-        ConfirmDialog("Load ${p.name}?", "Replaces the EQs, gain and crossfeed in use. They're saved in a setup only when you save them.", "Load",
-            destructive = false, onConfirm = { m.load(p); selectedLayerId = null; selectedBand = 0 }, onDismiss = { loadingPremade = null })
-    }
-
-    // An output used for the first time. Waits while a sheet or the load dialog is up.
-    val asking = m.askingOutput
-    if (asking != null && sheet == null && loadingPremade == null) {
-        AlertDialog(
-            onDismissRequest = {},
-            containerColor = Color(0.13f, 0.13f, 0.14f),
-            title = { Text("Save the current settings for ${asking.name}?") },
-            text = {
-                Text("Audiomaxxer then switches to them whenever ${asking.name} is used. You can keep several setups per output in ⋯ → Setups.",
-                    color = Theme.secondary)
-            },
-            confirmButton = { TextButton(onClick = { m.answerAskingOutput(true) }) { Text("Save", fontWeight = FontWeight.SemiBold) } },
-            dismissButton = { TextButton(onClick = { m.answerAskingOutput(false) }) { Text("Not now") } },
-        )
-    }
-
     sheet?.let { s ->
         val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(onDismissRequest = { sheet = null }, sheetState = state, containerColor = Theme.background,
             dragHandle = null) {
             when (s) {
                 Sheet.SETUPS -> SetupsSheet { sheet = null }
+                Sheet.HOW_TO_USE -> HowToUseSheet { sheet = null }
                 Sheet.ENGINE -> EngineSheet { sheet = null }
                 Sheet.AUTO_EQ -> AutoEqSearchSheet(onChoose = { m.setAutoEq(it); sheet = null }, onCancel = { sheet = null })
                 Sheet.IMPORT -> ImportSheet(onImport = { bands ->
@@ -241,22 +221,22 @@ private fun Locked(off: Boolean, modifier: Modifier = Modifier, content: @Compos
 // ---- header ----
 
 @Composable
-private fun CircleButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun CircleButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
-        Modifier.size(42.dp).background(Theme.panel, CircleShape).clip(CircleShape).clickable(onClick = onClick),
+        modifier.size(42.dp).background(Theme.panel, CircleShape).clip(CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, tint = Theme.primary, modifier = Modifier.size(20.dp)) }
 }
 
 @Composable
-private fun Header(off: Boolean, openEngine: () -> Unit, openSetups: () -> Unit, openImport: () -> Unit, loadPremade: (Premade) -> Unit) {
+private fun Header(off: Boolean, dim: Float, openEngine: () -> Unit, openSetups: () -> Unit, openImport: () -> Unit, openHowToUse: () -> Unit) {
     val m = AppModel
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.weight(1f)) { StatusLine(openEngine) }
-        // Save: the Your setups page (⋯ → Setups), which saves over the checked setup or as a new one.
-        CircleButton(AmxIcons.sliders, "Save", openSetups)
+        Box(Modifier.weight(1f).alpha(dim)) { StatusLine(openEngine) }
+        // Save: the Your setups page (⋯ → Saved Setups), which saves over the checked setup or as a new one.
+        CircleButton(AmxIcons.sliders, "Save", Modifier.alpha(dim), openSetups)
         val bg by animateColorAsState(if (off) Theme.panel else Theme.accent, label = "power")
         Box(
             Modifier
@@ -270,22 +250,20 @@ private fun Header(off: Boolean, openEngine: () -> Unit, openSetups: () -> Unit,
             contentAlignment = Alignment.Center,
         ) { Icon(AmxIcons.power, if (off) "EQ off" else "EQ on", tint = if (off) Theme.secondary else Color.Black, modifier = Modifier.size(19.dp)) }
         // Usable while the EQ is off too.
-        Box {
+        Box(Modifier.alpha(dim)) {
             CircleButton(AmxIcons.ellipsis, "More") { menu = true }
             DropdownMenu(menu, { menu = false }, containerColor = Color(0.15f, 0.15f, 0.16f), shape = RoundedCornerShape(14.dp)) {
                 DropdownMenuItem(
                     text = {
                         Column {
-                            Text("Setups")
+                            Text("Saved Setups")
                             outputsSubtitle().takeIf { it.isNotEmpty() }?.let { Text(it, style = Type.caption) }
                         }
                     },
                     leadingIcon = { Icon(AmxIcons.speaker, null, Modifier.size(20.dp)) },
                     onClick = { menu = false; openSetups() })
-                Premade.all.forEach { p ->
-                    DropdownMenuItem(text = { Text(p.name) }, leadingIcon = { Icon(AmxIcons.wand, null, Modifier.size(20.dp)) },
-                        onClick = { menu = false; loadPremade(p) })
-                }
+                DropdownMenuItem(text = { Text("How to use") }, leadingIcon = { Icon(AmxIcons.info, null, Modifier.size(20.dp)) },
+                    onClick = { menu = false; openHowToUse() })
                 DropdownMenuItem(
                     text = { Column { Text("Engine"); Text((m.runningKind ?: m.wantedEngine).label, style = Type.caption) } },
                     leadingIcon = { Icon(AmxIcons.engine, null, Modifier.size(20.dp)) },
@@ -299,10 +277,10 @@ private fun Header(off: Boolean, openEngine: () -> Unit, openSetups: () -> Unit,
     }
 }
 
-/** "1 · Headphones", or "Not saved for Headphones". */
+/** "Last used (2 edit) · Headphones", or "Not saved for Headphones". */
 private fun outputsSubtitle(): String {
     val m = AppModel
-    m.currentOutput?.let { return "${it.active.name} · ${it.name}" }
+    m.currentOutput?.let { return "${it.displayName(it.active)} · ${it.name}" }
     return if (m.outputUID.isEmpty()) "" else "Not saved for ${m.outputName}"
 }
 
@@ -524,6 +502,20 @@ private fun LayerPicker(current: EQLayer, select: (String) -> Unit) {
         }
         DropdownMenu(open, { open = false }, containerColor = Color(0.15f, 0.15f, 0.16f), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.width(290.dp).padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // On top, where it's seen without scrolling.
+                if (tip) Row(
+                    Modifier
+                        .padding(bottom = 4.dp)
+                        .fillMaxWidth()
+                        .background(Theme.accent.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                        .border(1.dp, Theme.accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .clickable { tip = false }
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(AmxIcons.info, null, tint = Theme.accent, modifier = Modifier.size(17.dp))
+                    Text(TIP, style = Type.footnote, color = Theme.primary)
+                }
                 m.active.layers.forEach { l ->
                     val sel = l.id == current.id
                     Row(
@@ -550,19 +542,6 @@ private fun LayerPicker(current: EQLayer, select: (String) -> Unit) {
                         }
                         MiniSwitch(l.enabled, { on -> m.updateLayer(l.id) { it.copy(enabled = on) }; switched() }, height = 48.dp)
                     }
-                }
-                if (tip) Row(
-                    Modifier
-                        .padding(top = 4.dp)
-                        .fillMaxWidth()
-                        .background(Theme.accent.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
-                        .border(1.dp, Theme.accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                        .clickable { tip = false }
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(AmxIcons.info, null, tint = Theme.accent, modifier = Modifier.size(17.dp))
-                    Text(TIP, style = Type.footnote, color = Theme.primary)
                 }
                 Text("Long-press an EQ to reset it.", style = Type.caption2.copy(color = Theme.tertiary), modifier = Modifier.padding(12.dp, 4.dp))
             }

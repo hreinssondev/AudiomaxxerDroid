@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hreinsson.audiomaxxer.dsp.OutputConfigs
 import com.hreinsson.audiomaxxer.dsp.Profile
+import com.hreinsson.audiomaxxer.dsp.Setups
 import com.hreinsson.audiomaxxer.dsp.summary
 
 private val menuColor = Color(0.15f, 0.15f, 0.16f)
@@ -56,8 +57,8 @@ private val setupsEnabled: Boolean
 /**
  * "Save setup for <output>" | "Setups", two capsules at the top of the EQ screen, for the current
  * output's setups, the app's only saving. Save setup keeps the settings in use as a new setup
- * (named in a dialog) and checks it; Setups lists the output's setups, loads one as saved, and
- * marks the Auto-load one. Not touchable while Audiomaxxer isn't processing an output.
+ * (named in a dialog) and checks it; Setups lists the output's setups and loads one as saved.
+ * Not touchable while Audiomaxxer isn't processing an output.
  */
 @Composable
 fun ConfigButtons() {
@@ -122,8 +123,8 @@ private fun Capsule(enabled: Boolean, modifier: Modifier, wide: Boolean = false,
 }
 
 /**
- * The current output's setups. Tap one to load it as saved (the checked one too, which drops
- * unsaved changes); long-press for Auto-load, Rename and Delete.
+ * The current output's setups: Default, the Auto-save, the saved ones. Tap one to load it as
+ * saved; long-press a saved one to rename or delete it, the Auto-save to delete it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -136,51 +137,41 @@ private fun ConfigList(done: () -> Unit) {
         Text(if (m.outputUID.isEmpty()) "SETUPS" else "SETUPS FOR ${m.outputName.uppercase()}", style = Type.sectionLabel,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(12.dp, 6.dp))
         if (output == null) {
-            Text(if (m.outputUID.isEmpty()) "No output yet." else "Nothing saved for ${m.outputName} yet. Tap Save setup to keep the settings in use.",
+            Text(if (m.outputUID.isEmpty()) "No output yet." else "Nothing saved for ${m.outputName} yet.",
                 style = Type.subhead, color = Theme.secondary, modifier = Modifier.padding(12.dp, 0.dp, 12.dp, 8.dp))
             return@Column
         }
         Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             output.configs.forEach { p ->
                 val checked = p.id == output.activeID
-                val autoLoad = p.id == output.autoLoad.id
-                val edited = checked && m.hasUnsavedChanges
+                val isDefault = output.isDefault(p.id)
+                val isAutoSave = output.isAutoSave(p.id)
                 Box {
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .height(52.dp)
                             .background(if (checked) Theme.accent.copy(alpha = 0.12f) else Color.Transparent, RoundedCornerShape(12.dp))
-                            .combinedClickable(onLongClick = { menuFor = p.id }) { m.selectConfig(p.id, output.uid); done() }
+                            .combinedClickable(onLongClick = { if (!isDefault) menuFor = p.id }) { m.selectConfig(p.id, output.uid); done() }
                             .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(p.name, style = Type.body, fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
+                            Text(output.displayName(p), style = Type.body, fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
                                 color = Theme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            // Under the name, which keeps the room it needs.
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (autoLoad) AutoLoadTag()
-                                Text(p.summary, style = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+                            Text(p.summary, style = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        if (edited) Text("Edited", style = Type.caption.copy(color = Theme.accent))
                         if (checked) Icon(AmxIcons.check, null, tint = Theme.accent, modifier = Modifier.size(16.dp))
                     }
                     DropdownMenu(menuFor == p.id, { menuFor = null }, containerColor = menuColor) {
-                        DropdownMenuItem(
-                            text = { Column { Text("Auto-load"); Text("Loads whenever ${output.name} is processed", style = Type.caption) } },
-                            leadingIcon = { if (autoLoad) Icon(AmxIcons.check, null, Modifier.size(18.dp)) else Icon(AmxIcons.bolt, null, Modifier.size(18.dp)) },
-                            enabled = !autoLoad,
-                            onClick = { menuFor = null; m.setAutoLoad(p.id, output.uid) })
-                        DropdownMenuItem(text = { Text("Rename") }, onClick = { menuFor = null; renaming = p })
+                        if (!isAutoSave) DropdownMenuItem(text = { Text("Rename") }, onClick = { menuFor = null; renaming = p })
                         DropdownMenuItem(text = { Text("Delete", color = Theme.red) }, onClick = { menuFor = null; m.deleteConfig(p.id, output.uid) })
                     }
                 }
             }
         }
-        Text("Auto-load: loaded whenever ${m.outputName} is processed. Long-press to change it, rename or delete.",
+        Text("The checked one loads whenever ${m.outputName} is used. Changes go into Last used; setups stay as saved. Long-press to rename or delete.",
             style = Type.caption2.copy(color = Theme.tertiary), modifier = Modifier.padding(12.dp, 4.dp))
     }
     renaming?.let { p ->
@@ -188,24 +179,18 @@ private fun ConfigList(done: () -> Unit) {
     }
 }
 
-/** Marks the setup an output loads whenever it is processed. */
-@Composable
-fun AutoLoadTag() {
-    Text("Auto-load", style = Type.caption2.copy(color = Theme.accent, fontWeight = FontWeight.SemiBold), maxLines = 1,
-        modifier = Modifier.background(Theme.accent.copy(alpha = 0.15f), CircleShape).padding(horizontal = 7.dp, vertical = 2.dp))
-}
-
 // ---- Your setups ----
 
-private const val SETUPS_HELP = "Whenever an output is used, or Audiomaxxer starts processing it, its Auto-load setup is loaded: " +
-    "the last one you picked, unless you tap ⋯ on another and choose Auto-load. Changes are kept until you save them; " +
-    "tap the checked setup to go back to its saved version. Tap ⋯ on a setup to rename, duplicate or delete it; " +
-    "deleting an output's last setup forgets the output."
+private const val SETUPS_HELP = "Every output starts on Default: flat, everything off. Changing anything leaves your setups as they are: " +
+    "the change goes into the output's “Last used”, which keeps every change from then on. Tap a setup to go back to it as saved; " +
+    "changing it then replaces Last used. When Last used sounds the same as a saved setup again, that setup is checked instead. " +
+    "Whenever an output is used, the last setup used on it loads. Tap ⋯ on a setup to rename, duplicate or delete it."
 
 /**
- * The save button and ⋯ → Setups: saving the settings in use (over the checked setup or as a new
- * one), then every output with saved setups, the output in use first. Tap a setup to check it
- * (the output in use loads it now, as saved; another output the next time it is used).
+ * The save button and ⋯ → Saved Setups: saving the settings in use (the Auto-save over the setup
+ * it started from, or as a new one), then the output in use and every output with saved setups.
+ * Tap a setup to check it (the output in use loads it now, as saved; another output the next time
+ * it is used).
  */
 @Composable
 fun SetupsSheet(done: () -> Unit) {
@@ -213,7 +198,8 @@ fun SetupsSheet(done: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     var naming by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Pair<String, Profile>?>(null) }
-    val outputs = m.outputs.filter { it.uid == m.outputUID } + m.outputs.filter { it.uid != m.outputUID }
+    // Outputs with nothing but Default aren't listed, unless in use.
+    val outputs = m.outputs.filter { it.uid == m.outputUID } + m.outputs.filter { it.uid != m.outputUID && it.configs.size > 1 }
     fun saved() {
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         done()
@@ -221,19 +207,20 @@ fun SetupsSheet(done: () -> Unit) {
     Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f)) {
         SheetTitle("Your setups", onTrailing = done)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // Save
-            if (m.currentOutput != null || m.outputUID.isEmpty()) SectionHeader("SAVE")
-            else OutputHeader(m.outputUID, m.outputName, inUse = true)
+            SectionHeader("SAVE")
             Column(Modifier.fillMaxWidth().background(Theme.panel, RoundedCornerShape(14.dp))) {
-                val checked = m.checkedConfig
-                when {
-                    m.outputUID.isEmpty() -> Text("No output yet.", style = Type.body, color = Theme.secondary, modifier = Modifier.padding(16.dp))
-                    checked != null -> {
-                        ActionRow("Overwrite “${checked.name}”", AmxIcons.save, enabled = m.hasUnsavedChanges) { m.overwriteCheckedConfig(); saved() }
+                val o = m.currentOutput
+                val source = o?.takeIf { it.isAutoSaveChecked }?.autoSaveSource
+                if (m.outputUID.isEmpty()) {
+                    Text("No output yet.", style = Type.body, color = Theme.secondary, modifier = Modifier.padding(16.dp))
+                } else {
+                    if (source != null) {
+                        ActionRow("Overwrite “${source.name}”", AmxIcons.save, enabled = !Setups.sameSettings(m.active, source)) {
+                            m.overwriteAutoSaveSource(); saved()
+                        }
                         HorizontalDivider(Modifier.padding(start = 48.dp), color = Color.White.copy(alpha = 0.06f))
-                        ActionRow("Save as new setup", AmxIcons.plus) { naming = true }
                     }
-                    else -> ActionRow("Save current settings for ${m.outputName}", AmxIcons.save) { m.saveForCurrentOutput(); saved() }
+                    ActionRow("Save as new setup", AmxIcons.plus) { naming = true }
                 }
             }
             val footer = saveFooter()
@@ -243,7 +230,7 @@ fun SetupsSheet(done: () -> Unit) {
             outputs.forEach { o ->
                 Spacer(Modifier.height(10.dp))
                 OutputHeader(o.uid, o.name, inUse = o.uid == m.outputUID)
-                ConfigRows(o, inUse = o.uid == m.outputUID, rename = { renaming = o.uid to it })
+                ConfigRows(o, rename = { renaming = o.uid to it })
                 if (o.uid == outputs.last().uid) SectionFooter(SETUPS_HELP)
             }
             Spacer(Modifier.height(24.dp))
@@ -265,9 +252,13 @@ fun SetupsSheet(done: () -> Unit) {
 private fun saveFooter(): String {
     val m = AppModel
     if (m.outputUID.isEmpty()) return ""
-    val checked = m.checkedConfig ?: return "Not saved for ${m.outputName} yet."
-    return if (m.hasUnsavedChanges) "The settings in use have changes not saved in “${checked.name}”."
-    else "The settings in use are saved in “${checked.name}”."
+    val o = m.currentOutput ?: return ""
+    val checked = o.active
+    if (o.isAutoSaveChecked) {
+        val source = o.autoSaveSource?.let { " “${it.name}” keeps its saved version." } ?: ""
+        return "Changes are saved in “${checked.name}” as you make them.$source"
+    }
+    return "Changing anything saves it in “${Setups.AUTO_SAVE_NAME}”; “${checked.name}” stays as saved."
 }
 
 @Composable
@@ -299,43 +290,36 @@ private fun ActionRow(text: String, icon: androidx.compose.ui.graphics.vector.Im
     }
 }
 
-/** An output's setups, with "New setup". */
+/** An output's setups. Default stays as it is; the Auto-save keeps its name. */
 @Composable
-private fun ConfigRows(o: OutputConfigs, inUse: Boolean, rename: (Profile) -> Unit) {
+private fun ConfigRows(o: OutputConfigs, rename: (Profile) -> Unit) {
     val m = AppModel
     var menuFor by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().background(Theme.panel, RoundedCornerShape(14.dp))) {
         o.configs.forEachIndexed { i, p ->
             if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = Color.White.copy(alpha = 0.06f))
-            val autoLoad = p.id == o.autoLoad.id
+            val isDefault = o.isDefault(p.id)
             Row(
-                Modifier.fillMaxWidth().clickable { m.selectConfig(p.id, o.uid) }.padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+                Modifier.fillMaxWidth().clickable { m.selectConfig(p.id, o.uid) }
+                    .padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = if (isDefault) 16.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(p.name, style = Type.body, color = Theme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(o.displayName(p), style = Type.body, color = Theme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(p.summary, style = Type.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                if (inUse && p.id == o.activeID && m.hasUnsavedChanges) Text("Edited", style = Type.caption.copy(color = Theme.accent))
-                if (autoLoad) AutoLoadTag()
                 if (p.id == o.activeID) Icon(AmxIcons.check, null, tint = Theme.accent, modifier = Modifier.size(18.dp))
-                Box {
+                if (!isDefault) Box {
                     Box(Modifier.size(40.dp).clickable { menuFor = p.id }, contentAlignment = Alignment.Center) {
                         Icon(AmxIcons.ellipsis, "Setup actions", tint = Theme.secondary, modifier = Modifier.size(18.dp))
                     }
                     DropdownMenu(menuFor == p.id, { menuFor = null }, containerColor = menuColor) {
-                        if (!autoLoad) DropdownMenuItem(
-                            text = { Column { Text("Auto-load"); Text("Loads whenever ${o.name} is processed", style = Type.caption) } },
-                            leadingIcon = { Icon(AmxIcons.bolt, null, Modifier.size(18.dp)) },
-                            onClick = { menuFor = null; m.setAutoLoad(p.id, o.uid) })
-                        DropdownMenuItem(text = { Text("Rename") }, onClick = { menuFor = null; rename(p) })
-                        DropdownMenuItem(text = { Text("Duplicate") }, onClick = { menuFor = null; m.addConfig(o.uid, p) })
+                        if (!o.isAutoSave(p.id)) DropdownMenuItem(text = { Text("Rename") }, onClick = { menuFor = null; rename(p) })
+                        DropdownMenuItem(text = { Text("Duplicate") }, onClick = { menuFor = null; m.duplicateConfig(p, o.uid) })
                         DropdownMenuItem(text = { Text("Delete", color = Theme.red) }, onClick = { menuFor = null; m.deleteConfig(p.id, o.uid) })
                     }
                 }
             }
         }
-        HorizontalDivider(Modifier.padding(start = 16.dp), color = Color.White.copy(alpha = 0.06f))
-        ActionRow("New setup", AmxIcons.plus) { m.addConfig(o.uid) }
     }
 }
