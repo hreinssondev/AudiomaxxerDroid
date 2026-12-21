@@ -40,9 +40,9 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 /**
- * ⋯ → How to use: start Audiomaxxer once, each output loads its last used setup, a new output is
- * bypassed by default (nothing applied), and lower the gain so EQ boosts don't clip (volume is
- * the only thing traded). As in the iOS app, with Android's way of starting.
+ * ⋯ → How to use: start Audiomaxxer once, each output switches to its own setup ("1" to start),
+ * and lower the gain so EQ boosts don't clip (volume is the only thing traded). As in the iOS app
+ * (0.4.0), with Android's way of starting.
  */
 @Composable
 fun HowToUseSheet(done: () -> Unit) {
@@ -56,16 +56,9 @@ fun HowToUseSheet(done: () -> Unit) {
                 Body("Open Audiomaxxer and let it start. That's it: the app takes care of the rest and plays every app's sound through the EQ to your headphones or speaker, running in the background.")
             }
             Topic(2, "Every output keeps its own EQ") {
-                Body("Switch between the phone speaker, wired or Bluetooth headphones and USB, and Audiomaxxer changes to the EQ and settings you last used on that output, automatically.")
+                Body("The first time you use an output (the phone speaker, wired or Bluetooth headphones, USB), Audiomaxxer gives it a flat setup “1”, with only the parametric EQ on. From then on it switches to that output's setup automatically whenever the output is used.")
             }
-            Topic(3, "New outputs are bypassed by default") {
-                Body(buildAnnotatedString {
-                    append("When a new output connects for the first time, Audiomaxxer applies nothing to it: it is ")
-                    bold("bypassed by default")
-                    append(". Set it up once and it's remembered.")
-                })
-            }
-            Topic(4, "Lower the gain to avoid distortion") {
+            Topic(3, "Lower the gain to avoid distortion") {
                 Body("An EQ boost can push the sound past the loudest level your phone can play. The peaks get cut off (clipping), which sounds harsh and distorted.")
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ClipSketch(1.6, "+6 dB boost", "Clips", Modifier.weight(1f))

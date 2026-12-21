@@ -52,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +74,19 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hreinsson.audiomaxxer.audio.EngineKind
@@ -98,9 +112,6 @@ fun MainScreen() {
     val active = m.active
     val layer = active.layers.firstOrNull { it.id == selectedLayerId } ?: active.layers[0]
     val off = m.bypass
-    // Everything but the power button, the OFF pill and the graph (whose curves dim themselves)
-    // fades while the EQ is off.
-    val dim by animateFloatAsState(if (off) 0.35f else 1f, tween(70), label = "dim")
 
     // Another setup: back to its parametric EQ, unless it has the EQ being edited (the same
     // settings saved as a new setup keep their ids).
@@ -115,7 +126,7 @@ fun MainScreen() {
         selectedBand = 0
     }
 
-    // While the EQ is off, only the save, power and ⋯ buttons, Save setup | Setups, the OFF
+    // While the EQ is off, only the save, power and ⋯ buttons, Save setup | Setups, the "EQ off"
     // pill, the status line and the EQ dropdown can be touched.
     Column(
         Modifier
@@ -127,14 +138,13 @@ fun MainScreen() {
     ) {
         Header(
             off = off,
-            dim = dim,
             openEngine = { sheet = Sheet.ENGINE },
             openSetups = { sheet = Sheet.SETUPS },
             openImport = { sheet = Sheet.IMPORT },
             openHowToUse = { sheet = Sheet.HOW_TO_USE },
         )
-        Box(Modifier.alpha(dim)) { ConfigButtons() }
-        Locked(off, Modifier.alpha(dim)) { PreGainBar() }
+        ConfigButtons()
+        Locked(off) { PreGainBar() }
         Box(Modifier.padding(horizontal = 10.dp).fillMaxWidth().height(280.dp)) {
             Locked(off) {
                 EQGraph(
@@ -158,14 +168,14 @@ fun MainScreen() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(AmxIcons.power, null, tint = Theme.secondary, modifier = Modifier.size(15.dp))
-                    Text("OFF", style = Type.subhead, fontWeight = FontWeight.SemiBold, color = Theme.secondary)
+                    Icon(AmxIcons.power, null, tint = Theme.primary, modifier = Modifier.size(15.dp))
+                    Text("EQ off", style = Type.subhead, fontWeight = FontWeight.SemiBold, color = Theme.primary)
                 }
             }
         }
         // Stays usable while the EQ is off.
-        Box(Modifier.alpha(dim)) { LayerPicker(layer, ::select) }
-        Locked(off, Modifier.weight(1f).alpha(dim)) {
+        LayerPicker(layer, ::select)
+        Locked(off, Modifier.weight(1f)) {
             Column(
                 Modifier
                     .fillMaxSize()
@@ -221,22 +231,22 @@ private fun Locked(off: Boolean, modifier: Modifier = Modifier, content: @Compos
 // ---- header ----
 
 @Composable
-private fun CircleButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun CircleButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     Box(
-        modifier.size(42.dp).background(Theme.panel, CircleShape).clip(CircleShape).clickable(onClick = onClick),
+        Modifier.size(42.dp).background(Theme.panel, CircleShape).clip(CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, tint = Theme.primary, modifier = Modifier.size(20.dp)) }
 }
 
 @Composable
-private fun Header(off: Boolean, dim: Float, openEngine: () -> Unit, openSetups: () -> Unit, openImport: () -> Unit, openHowToUse: () -> Unit) {
+private fun Header(off: Boolean, openEngine: () -> Unit, openSetups: () -> Unit, openImport: () -> Unit, openHowToUse: () -> Unit) {
     val m = AppModel
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.weight(1f).alpha(dim)) { StatusLine(openEngine) }
-        // Save: the Your setups page (⋯ → Saved Setups), which saves over the checked setup or as a new one.
-        CircleButton(AmxIcons.sliders, "Save", Modifier.alpha(dim), openSetups)
+        Box(Modifier.weight(1f)) { StatusLine(openEngine) }
+        // Save: the Your setups page (⋯ → Setups), which saves over the checked setup or as a new one.
+        CircleButton(AmxIcons.sliders, "Save", openSetups)
         val bg by animateColorAsState(if (off) Theme.panel else Theme.accent, label = "power")
         Box(
             Modifier
@@ -250,18 +260,19 @@ private fun Header(off: Boolean, dim: Float, openEngine: () -> Unit, openSetups:
             contentAlignment = Alignment.Center,
         ) { Icon(AmxIcons.power, if (off) "EQ off" else "EQ on", tint = if (off) Theme.secondary else Color.Black, modifier = Modifier.size(19.dp)) }
         // Usable while the EQ is off too.
-        Box(Modifier.alpha(dim)) {
+        Box {
             CircleButton(AmxIcons.ellipsis, "More") { menu = true }
             DropdownMenu(menu, { menu = false }, containerColor = Color(0.15f, 0.15f, 0.16f), shape = RoundedCornerShape(14.dp)) {
                 DropdownMenuItem(
                     text = {
                         Column {
-                            Text("Saved Setups")
+                            Text("Setups")
                             outputsSubtitle().takeIf { it.isNotEmpty() }?.let { Text(it, style = Type.caption) }
                         }
                     },
                     leadingIcon = { Icon(AmxIcons.speaker, null, Modifier.size(20.dp)) },
                     onClick = { menu = false; openSetups() })
+                // Replaces Pre-made 1 (Premade and AppModel.load stay, unused).
                 DropdownMenuItem(text = { Text("How to use") }, leadingIcon = { Icon(AmxIcons.info, null, Modifier.size(20.dp)) },
                     onClick = { menu = false; openHowToUse() })
                 DropdownMenuItem(
@@ -277,10 +288,10 @@ private fun Header(off: Boolean, dim: Float, openEngine: () -> Unit, openSetups:
     }
 }
 
-/** "Last used (2 edit) · Headphones", or "Not saved for Headphones". */
+/** "1 · Headphones", or "Not saved for Headphones". */
 private fun outputsSubtitle(): String {
     val m = AppModel
-    m.currentOutput?.let { return "${it.displayName(it.active)} · ${it.name}" }
+    m.currentOutput?.let { return "${it.active.name} · ${it.name}" }
     return if (m.outputUID.isEmpty()) "" else "Not saved for ${m.outputName}"
 }
 
@@ -455,6 +466,10 @@ private fun LayerPicker(current: EQLayer, select: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     var resetting by remember { mutableStateOf<EQLayer?>(null) }
     var tip by remember { mutableStateOf(false) }
+    // Screen y of the dropdown and of the open menu: the menu opens below the dropdown, or above
+    // it when there isn't room below.
+    var dropdownY by remember { mutableFloatStateOf(0f) }
+    var menuY by remember { mutableFloatStateOf(0f) }
     val rot by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
     LaunchedEffect(Unit) {
         // First launch: show what can be switched on, once.
@@ -468,7 +483,7 @@ private fun LayerPicker(current: EQLayer, select: (String) -> Unit) {
         m.introTipShown = true
         tip = true
     }
-    Box(Modifier.padding(horizontal = 14.dp)) {
+    Box(Modifier.padding(horizontal = 14.dp).onGloballyPositioned { dropdownY = it.positionOnScreen().y }) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -501,21 +516,10 @@ private fun LayerPicker(current: EQLayer, select: (String) -> Unit) {
             }
         }
         DropdownMenu(open, { open = false }, containerColor = Color(0.15f, 0.15f, 0.16f), shape = RoundedCornerShape(16.dp)) {
-            Column(Modifier.width(290.dp).padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                // On top, where it's seen without scrolling.
-                if (tip) Row(
-                    Modifier
-                        .padding(bottom = 4.dp)
-                        .fillMaxWidth()
-                        .background(Theme.accent.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
-                        .border(1.dp, Theme.accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                        .clickable { tip = false }
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(AmxIcons.info, null, tint = Theme.accent, modifier = Modifier.size(17.dp))
-                    Text(TIP, style = Type.footnote, color = Theme.primary)
-                }
+            Column(
+                Modifier.width(290.dp).padding(horizontal = 8.dp).onGloballyPositioned { menuY = it.positionOnScreen().y },
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 m.active.layers.forEach { l ->
                     val sel = l.id == current.id
                     Row(
@@ -546,7 +550,18 @@ private fun LayerPicker(current: EQLayer, select: (String) -> Unit) {
                 Text("Long-press an EQ to reset it.", style = Type.caption2.copy(color = Theme.tertiary), modifier = Modifier.padding(12.dp, 4.dp))
             }
         }
+        // The first-launch tip: next to the dropdown on the side away from the menu, outside the
+        // menu (as on iOS, where the menu opens below and the tip sits over the graph's bottom
+        // edge). It goes when the menu closes.
+        if (tip && open) {
+            val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+            val below = menuY < dropdownY
+            Popup(popupPositionProvider = remember(gap, below) { BesideAnchor(gap, below) }, properties = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false)) {
+                FirstLaunchTip()
+            }
+        }
     }
+    LaunchedEffect(open) { if (!open) tip = false }
     resetting?.let { l ->
         if (l.kind == LayerKind.AUTO_EQ) {
             if (l.autoEq != null) ConfirmDialog("Remove the headphone?", "The AutoEq correction is removed from the settings in use.", "Remove",
@@ -560,6 +575,35 @@ private fun LayerPicker(current: EQLayer, select: (String) -> Unit) {
             }
             ConfirmDialog("Reset ${l.name}?", msg, "Reset", onConfirm = { m.updateLayer(l.id) { it.reset() } }, onDismiss = { resetting = null })
         }
+    }
+}
+
+/** Places a popup [gap] px above its anchor, or below it ([below]), left edges lined up (as the menu's). */
+private class BesideAnchor(private val gap: Int, private val below: Boolean) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) =
+        IntOffset(anchorBounds.left, if (below) anchorBounds.bottom + gap else anchorBounds.top - gap - popupContentSize.height)
+}
+
+/**
+ * The first-launch tip: the EQs add up. Shown above the EQ dropdown's menu, over the graph, so it
+ * is opaque; the menu's width. A tap outside the menu closes the menu, and the tip with it.
+ */
+@Composable
+private fun FirstLaunchTip() {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier
+            .width(290.dp)
+            .shadow(10.dp, shape)
+            .background(Theme.background, shape)
+            .background(Theme.accent.copy(alpha = 0.14f), shape)
+            .border(1.dp, Theme.accent.copy(alpha = 0.5f), shape)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(AmxIcons.info, null, tint = Theme.accent, modifier = Modifier.size(17.dp))
+        Text(TIP, style = Type.footnote, color = Theme.primary)
     }
 }
 

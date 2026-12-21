@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -382,7 +383,8 @@ fun GraphicPanel(layer: EQLayer, update: ((EQLayer) -> EQLayer) -> Unit) {
     val n = layer.kind.graphicFrequencies.size
     val rows = if (n > 16) listOf(0 until n / 2, n / 2 until n) else listOf(0 until n)
     Column(Modifier.card(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // Compact, close to the card's top, so the faders sit higher: 10 dp up, 16 dp less room.
+        Row(Modifier.pullUp(top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("BANDS", style = Type.sectionLabel)
             Spacer(Modifier.weight(1f))
             GraphicSizePicker(layer.kind) { k -> update { it.withGraphicKind(k) } }
@@ -471,7 +473,7 @@ fun GraphicSizePicker(kind: LayerKind, onPick: (LayerKind) -> Unit) {
             val on = kind == k
             Box(
                 Modifier
-                    .size(32.dp, 22.dp)
+                    .size(32.dp, 20.dp)
                     .background(if (on) Theme.accent else Color.Transparent, CircleShape)
                     .clickable { if (!on) { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); onPick(k) } },
                 contentAlignment = Alignment.Center,
@@ -481,6 +483,12 @@ fun GraphicSizePicker(kind: LayerKind, onPick: (LayerKind) -> Unit) {
             }
         }
     }
+}
+
+/** Negative padding: draws [top] higher and takes [top] + [bottom] less height. */
+private fun Modifier.pullUp(top: Dp, bottom: Dp) = layout { measurable, constraints ->
+    val p = measurable.measure(constraints)
+    layout(p.width, maxOf(p.height - (top + bottom).roundToPx(), 0)) { p.place(0, -top.roundToPx()) }
 }
 
 // ---- AutoEq ----

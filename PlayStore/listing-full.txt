@@ -19,7 +19,7 @@ GAIN AND DISTORTION GUARD
 Set the gain from −24 to +24 dB. The distortion guard turns the bass down a little when it would distort badly, and leaves your gain as set.
 
 SETUPS FOR EACH OUTPUT
-Audiomaxxer keeps setups for each output (phone speaker, headphones, Bluetooth, USB DAC) and loads the one last used whenever that output is used. A new output starts bypassed: nothing is applied until you set it up. Changes go into “Last used”, so saved setups stay as saved; keep several per output, save as new or overwrite. Tap another output's setup to use it on the output you're on.
+Audiomaxxer keeps setups for each output (phone speaker, headphones, Bluetooth, USB DAC) and loads that output's setup whenever it is used. A new output gets a flat setup “1” with only the parametric EQ on. Keep several setups per output, save as new or overwrite.
 
 CHANGE OUTPUT
 Move the EQ'd sound between the phone speaker, headphones, Bluetooth and USB from inside the app, without stopping the EQ.

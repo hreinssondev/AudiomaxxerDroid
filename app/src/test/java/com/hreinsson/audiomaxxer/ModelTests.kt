@@ -199,7 +199,7 @@ class ProfileTests {
         assertEquals(4, o.layers.size)
     }
 
-    @Test fun premade1() {
+    @Test fun newInstallsStartOnPremade1() {
         val p = Premade.default.appliedTo(Profile(name = "Group 1"))
         assertEquals("Group 1", p.name)
         assertEquals(3.5, p.preamp.gainDB, 0.0)
@@ -238,92 +238,14 @@ class ProfileTests {
         assertFalse("an EQ's switch counts", Setups.sameSettings(a, off))
     }
 
-    @Test fun defaultAndFirstLaunch() {
-        val d = Setups.defaultSetup()
-        assertEquals("Default", d.name)
-        assertTrue("everything off", d.layers.none { it.enabled })
-        assertTrue(d.activeBands.isEmpty() && d.activeCrossfeed == null && d.preamp == PreampSettings())
-        val first = Setups.withParametricOn(d)
-        assertEquals("only the parametric EQ on", listOf(LayerKind.PARAMETRIC), first.layers.filter { it.enabled }.map { it.kind })
-        assertFalse("differs from Default, so it becomes Last used", Setups.sameSettings(d, first))
-    }
-
-    /** An output with Default, Last used (checked, started from [source]) and [saved]. */
-    private fun withLastUsed(lastUsed: Profile, source: Profile?, vararg saved: Profile): OutputConfigs {
-        val d = Setups.defaultSetup()
-        val a = lastUsed.copy(id = "auto", name = Setups.AUTO_SAVE_NAME)
-        return OutputConfigs("8:aa", "Buds", listOf(d, a) + saved, activeID = a.id, defaultID = d.id,
-            autoSaveID = a.id, autoSaveSourceID = (source ?: d).id)
-    }
-
-    @Test fun lastUsedNamesWhereItStarted() {
-        val two = Profile(name = "2", preamp = PreampSettings(gainDB = -3.0))
-        val o = withLastUsed(two.copy(preamp = PreampSettings(gainDB = -4.0)), two, two)
-        assertNull("an edit stays Last used", o.checkSetupLikeAutoSave())
-        assertEquals("Last used (2 edit)", o.displayName(o.active))
-        assertEquals("2", o.displayName(two))
-        val fromDefault = withLastUsed(Profile(name = "x", preamp = PreampSettings(gainDB = 1.0)), null)
-        assertEquals("Last used (Default edit)", fromDefault.displayName(fromDefault.active))
-        val noSource = fromDefault.copy(autoSaveSourceID = null)
-        assertEquals("Last used", noSource.displayName(noSource.active))
-    }
-
-    @Test fun lastUsedLikeASavedSetupChecksIt() {
-        val two = Profile(name = "2", preamp = PreampSettings(gainDB = -3.0))
-        val three = Profile(name = "3", preamp = PreampSettings(gainDB = -6.0))
-        val (back, match) = withLastUsed(two.copy(id = "other"), two, two, three).checkSetupLikeAutoSave()!!
-        assertEquals("back to 2", two.id, match.id)
-        assertEquals(two.id, back.activeID)
-        assertNull(back.autoSaveID)
-        assertTrue("Last used goes", back.configs.none { it.id == "auto" })
-        assertEquals("like 3, though started from 2", three.id, withLastUsed(three, two, two, three).checkSetupLikeAutoSave()!!.second.id)
-        val d = Setups.defaultSetup()
-        assertEquals("Default counts", "Default", withLastUsed(d.copy(id = "x"), two, two).checkSetupLikeAutoSave()!!.second.name)
-        val twin = two.copy(id = "twin", name = "2 copy")
-        assertEquals("the one it started from wins", twin.id, withLastUsed(two, twin, two, twin).checkSetupLikeAutoSave()!!.second.id)
-        val unchecked = withLastUsed(two, two, two).let { it.copy(activeID = two.id) }
-        assertNull("only while Last used is checked", unchecked.checkSetupLikeAutoSave())
-    }
-
-    @Test fun useAnotherOutputsSetup() {
-        val bass = Profile(name = "Bass", preamp = PreampSettings(gainDB = -4.0))
-        val warm = Profile(name = "Warm", preamp = PreampSettings(gainDB = -2.0))
-        val d = Setups.defaultSetup()
-        val pods = withLastUsed(warm, bass, bass).copy(uid = "8:pods", name = "AirPods")
-        fun here(vararg saved: Profile) = OutputConfigs("2:", "Speaker", listOf(d) + saved, d.id, defaultID = d.id)
-        assertEquals("a saved setup keeps its name", Setups.UsePlan.Add("Bass"), Setups.usePlan(here(), pods, bass))
-        val otherBass = Profile(name = "Bass", preamp = PreampSettings(gainDB = 1.0))
-        assertEquals("a taken name says where it came from", Setups.UsePlan.Add("Bass (AirPods)"),
-            Setups.usePlan(here(otherBass), pods, bass))
-        assertEquals("numbered if that is taken too", Setups.UsePlan.Add("Bass (AirPods) 2"),
-            Setups.usePlan(here(otherBass, otherBass.copy(id = "x", name = "Bass (AirPods)")), pods, bass))
-        val twin = bass.copy(id = "twin", name = "Mine")
-        assertEquals("one that sounds the same is checked", Setups.UsePlan.Check(twin.id), Setups.usePlan(here(twin), pods, bass))
-        assertEquals("Last used becomes Last used", Setups.UsePlan.LastUsed, Setups.usePlan(here(), pods, pods.autoSave!!))
-        val hereLast = withLastUsed(warm, null).copy(uid = "2:", name = "Speaker")
-        assertEquals("…unless this Last used sounds the same", Setups.UsePlan.Check(hereLast.autoSaveID!!),
-            Setups.usePlan(hereLast, pods, pods.autoSave!!))
-        assertEquals("a saved setup is never matched to this Last used", Setups.UsePlan.Add("Warm"),
-            Setups.usePlan(hereLast, pods.copy(configs = pods.configs + warm), warm))
-        val podsDefault = pods.configs.first { pods.isDefault(it.id) }
-        assertEquals("Default: this output's Default", Setups.UsePlan.Check(hereLast.defaultID!!),
-            Setups.usePlan(hereLast, pods, podsDefault))
-    }
-
-    @Test fun withDefault() {
-        val one = Profile(name = "1", preamp = PreampSettings(gainDB = 2.0))
-        val old = OutputConfigs("8:aa", "Buds", listOf(one), activeID = one.id)
-        val o = Setups.withDefault(old)
-        assertEquals("Default first", listOf("Default", "1"), o.configs.map { it.name })
-        assertEquals(o.configs[0].id, o.defaultID)
-        assertEquals("the checked one stays", one.id, o.activeID)
-        assertEquals("the same Default id next time", o.defaultID, Setups.withDefault(o).defaultID)
-        val gone = Setups.withDefault(old.copy(activeID = "gone", autoSaveID = "gone", autoSaveSourceID = "gone"))
-        assertEquals("a missing checked one: Default", gone.defaultID, gone.activeID)
-        assertNull(gone.autoSaveID)
-        assertNull(gone.autoSaveSourceID)
-        val stale = Setups.withDefault(withLastUsed(one, one, one))
-        assertEquals("a Last used like a saved setup goes on load", one.id, stale.activeID)
+    @Test fun autoLoad() {
+        val one = Profile(name = "1")
+        val two = Profile(name = "2")
+        val o = OutputConfigs("8:aa", "Buds", listOf(one, two), activeID = one.id)
+        assertEquals("the checked one by default", one.id, o.autoLoad.id)
+        assertEquals(two.id, o.copy(autoLoadID = two.id).autoLoad.id)
+        assertEquals("a missing id falls back", one.id, o.copy(autoLoadID = "gone").autoLoad.id)
+        assertEquals("a missing checked one falls back to the first", one.id, o.copy(activeID = "gone").active.id)
     }
 
     @Test fun groupsMoveToSetups() {
@@ -346,14 +268,49 @@ class ProfileTests {
     @Test fun setupsJson() {
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         val p = Premade.default.appliedTo(Profile(name = "1"))
-        val o = OutputConfigs("8:aa", "Buds", listOf(p), p.id, defaultID = "d", autoSaveID = p.id, autoSaveSourceID = "d")
+        val o = OutputConfigs("8:aa", "Buds", listOf(p), p.id, autoLoadID = null)
         assertEquals(o, json.decodeFromString<OutputConfigs>(json.encodeToString(OutputConfigs.serializer(), o)))
-        val old = """{"uid":"8:aa","name":"Buds","configs":[{"id":"x","name":"1"}],"activeID":"x","autoLoadID":"x"}"""
-        val read = json.decodeFromString<OutputConfigs>(old)
-        assertNull("0.2.0 files have no Default yet", read.defaultID)
-        assertNull(read.autoSaveID)
+        val old = """{"uid":"8:aa","name":"Buds","configs":[{"id":"x","name":"1"}],"activeID":"x"}"""
+        assertNull(json.decodeFromString<OutputConfigs>(old).autoLoadID)
         assertEquals("Flat", Profile(name = "f").summary)
         assertEquals(PreampSettings(), Profile(name = "f").preamp)
+    }
+
+    @Test fun newOutputSetup() {
+        val p = Setups.newOutputSetup()
+        assertEquals("1", p.name)
+        assertEquals("only the parametric EQ on", listOf(LayerKind.PARAMETRIC), p.layers.filter { it.enabled }.map { it.kind })
+        assertTrue("flat", p.activeBands.isEmpty())
+        assertNull(p.activeCrossfeed)
+        assertEquals(PreampSettings(), p.preamp)
+        assertTrue(p.preamp.distortionGuard)
+        assertTrue("fresh ids each time", Setups.newOutputSetup().id != p.id)
+    }
+
+    @Test fun tidy030() {
+        fun setup(name: String) = Profile(name = name)
+        val d1 = setup("Default"); val lu1 = setup("Last used"); val two = setup("2")
+        val d2 = setup("Default"); val lu2 = setup("Last used")
+        val d3 = setup("Default")
+        val d4 = setup("Default"); val one = setup("1")
+        val outs = listOf(
+            OutputConfigs("8:aa", "Buds", listOf(d1, lu1, two), activeID = lu1.id),
+            OutputConfigs("2:", "Phone speaker", listOf(d2, lu2), activeID = d2.id),
+            OutputConfigs("3:", "Wired", listOf(d3), activeID = d3.id),
+            OutputConfigs("22:", "USB", listOf(d4, one), activeID = one.id, autoLoadID = d4.id),
+            OutputConfigs("4:", "Other", listOf(one), activeID = one.id),
+        )
+        val defaults = mapOf("8:aa" to d1.id, "2:" to d2.id, "3:" to d3.id, "22:" to d4.id, "4:" to "gone")
+        val (t, dropped) = Setups.tidy030(outs, defaults)
+        assertEquals(2, dropped)
+        assertEquals("Default goes, Last used stays", listOf("Last used", "2"), t[0].configs.map { it.name })
+        assertEquals(lu1.id, t[0].activeID)
+        assertEquals("checked Default stays", listOf(d2.id, lu2.id), t[1].configs.map { it.id })
+        assertEquals("only setup stays", listOf(d3.id), t[2].configs.map { it.id })
+        assertEquals(listOf(one.id), t[3].configs.map { it.id })
+        assertNull("its Auto-load goes with it", t[3].autoLoadID)
+        assertEquals(outs[4], t[4])
+        assertEquals("no 0.3.0 file: nothing changes", outs to 0, Setups.tidy030(outs, emptyMap()))
     }
 }
 

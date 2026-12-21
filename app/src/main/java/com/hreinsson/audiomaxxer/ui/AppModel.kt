@@ -2,6 +2,7 @@ package com.hreinsson.audiomaxxer.ui
 
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,8 +40,9 @@ import java.io.File
  * Setups per output, the engine and persistence: the iOS app's AppModel. All state is Compose
  * state, changed on the main thread.
  *
- * The settings in use ([current]) are the current output's checked setup. Changes made to them
- * are saved as they are made, into the output's Auto-save, "Last used" (see [OutputConfigs]).
+ * The settings in use ([current]) are a working copy: edits stay there until they are saved
+ * (overwrite the checked setup, or save as a new one). Choosing a setup or an output loads its
+ * saved version.
  */
 object AppModel {
     private const val TAG = "amx.model"
@@ -51,11 +53,15 @@ object AppModel {
 
     // ---- state ----
 
-    /** Setups, per output. */
+    /** Saved setups, per output. Edits don't change them; saving does. */
     var outputs by mutableStateOf(listOf<OutputConfigs>())
         private set
-    /** The settings in use: the current output's checked setup (same id), as changed. */
-    var current by mutableStateOf(Setups.defaultSetup())
+    /**
+     * The settings in use, with unsaved changes. Loaded from the current output's checked setup
+     * (same id); an output with no saved setups keeps those in use before it was chosen.
+     * New installs start on a flat "1" with only the parametric EQ on.
+     */
+    var current by mutableStateOf(Setups.newOutputSetup())
         private set
     /** The output the settings in use are for ("" until one is seen). */
     var outputUID by mutableStateOf("")
@@ -74,20 +80,26 @@ object AppModel {
     /** No saved state when the app started: the EQ dropdown opens by itself, and the first switch flipped in it shows a tip. */
     var firstLaunch = false
         private set
-    /**
-     * A fresh install starts with the parametric EQ on (everything else as in Default): the first
-     * output seen gets it as its Last used. Later outputs start on Default.
-     */
-    private var parametricOnForFirstOutput = false
     var introDropdownShown = false
     var introTipShown = false
 
+    /** Outputs answered "Not now" when new outputs were asked about (before 0.4.0): unused now, kept in outputs.json for older builds. */
+    private var declined = setOf<String>()
     /**
-     * 0.1.0 groups with no output (the one in use first): they join the first output seen, the one
-     * in use checked, so nothing is lost.
+     * The output already given its setup "1" (or forgotten) while it is the output, until another
+     * one is used: it isn't given one again before then.
      */
+    private var askedUID: String? = null
+    /** 0.1.0 groups that weren't in use and had no output: they join the first output saved. */
     private var legacyGroups = listOf<Profile>()
+    /** Nothing saved yet: the first output seen gets the settings without asking. */
+    private var startedFresh = false
+    /** Unsaved changes of outputs left since the app started, by output: back on it they're still there. */
+    private val drafts = HashMap<String, Profile>()
     private var lastRouteUID: String? = null
+    private var routeChangedAt = 0L
+    /** An engine was running with a known output at the last tick. */
+    private var processing = false
 
     /** The engine the user picked (Full by default). */
     var engineChoice by mutableStateOf(EngineKind.FULL)
@@ -132,7 +144,7 @@ object AppModel {
         val bypass: Boolean = false,
         val presets: List<EQPreset> = emptyList(),
         val engine: EngineKind = EngineKind.FULL,
-        /** 1: written since 0.1.0 (3). Saves from the first 0.1.0 build have 0 (an untouched one moves to Pre-made 1 once). */
+        /** 1: new installs start on Pre-made 1. Saves from the first 0.1.0 build have 0. */
         val defaults: Int = 0,
     )
 
@@ -140,15 +152,25 @@ object AppModel {
     @Serializable
     private data class SavedOutputs(
         val outputs: List<OutputConfigs>,
-        /** The settings in use. */
+        /** The settings in use, with unsaved changes. */
         val current: Profile,
         val outputUID: String = "",
         val outputName: String = "",
-        /** Outputs 0.2.0 doesn't ask about ("Not now"); written empty, every output has setups. */
         val declined: List<String> = emptyList(),
         val legacyGroups: List<Profile> = emptyList(),
         val slots: Map<String, OutputSlot> = emptyMap(),
     )
+
+    /**
+     * 0.3.0's outputs.json also marks each output's "Default" setup (flat, everything off) with
+     * `defaultID`. This build doesn't write it, so it is only found on the first launch after
+     * updating from 0.3.0 (see [Setups.tidy030]).
+     */
+    @Serializable
+    private data class Saved030(val outputs: List<Output030> = emptyList()) {
+        @Serializable
+        data class Output030(val uid: String, val defaultID: String? = null)
+    }
 
     private const val DEFAULTS = 1
 
@@ -162,18 +184,26 @@ object AppModel {
         firstLaunch = !stateFile.exists()
         val s = if (firstLaunch) null else read("state.json") { json.decodeFromString<Saved>(stateFile.readText()) }
         s?.let { bypass = it.bypass; presets = it.presets; engineChoice = it.engine }
-        val o = if (outputsFile.exists()) read("outputs.json") { json.decodeFromString<SavedOutputs>(outputsFile.readText()) } else null
+        val text = if (outputsFile.exists()) read("outputs.json") { outputsFile.readText() } else null
+        val o = text?.let { t -> read("outputs.json") { json.decodeFromString<SavedOutputs>(t) } }
         if (o != null) {
-            outputs = o.outputs.filter { it.configs.isNotEmpty() }
-                .map { Setups.withDefault(it.copy(configs = it.configs.map(Profile::normalized))) }
+            val defaults = read("0.3.0's Defaults") { json.decodeFromString<Saved030>(text) }?.outputs.orEmpty()
+                .mapNotNull { out -> out.defaultID?.let { out.uid to it } }.toMap()
+            val (outs, dropped) = Setups.tidy030(o.outputs.filter { it.configs.isNotEmpty() }, defaults)
+            outputs = outs.map { it.copy(configs = it.configs.map(Profile::normalized)) }
             current = o.current.normalized()
             outputUID = o.outputUID
             outputName = o.outputName
+            declined = o.declined.toSet()
             legacyGroups = o.legacyGroups.map(Profile::normalized)
             outputSlots = o.slots
+            if (dropped > 0) {
+                Log.i(TAG, "update from 0.3.0: removed $dropped unused Default setup(s)")
+                scheduleSave()
+            }
         } else {
-            // From groups: each group's outputs get it as their setup; the groups with no output
-            // join the first output seen, the one in use first.
+            // From groups: each group's outputs get it as their setup, the group in use stays in
+            // use, and the other groups join the first output saved.
             var groups = s?.profiles.orEmpty().map(Profile::normalized)
             if (s != null && s.defaults < 1 && groups.size == 1 && isUntouched(groups[0])) {
                 // 0.1.0 started flat; an install nobody has changed gets the new default once.
@@ -182,16 +212,13 @@ object AppModel {
             val m = Setups.fromGroups(groups, s?.activeID)
             outputs = m.outputs
             m.current?.let { current = it }
-            val inUse = groups.firstOrNull { it.id == m.current?.id }
-            legacyGroups = listOfNotNull(m.current.takeIf { inUse != null && inUse.pinnedOutputs.isEmpty() }) + m.legacyGroups
+            legacyGroups = m.legacyGroups
+            startedFresh = groups.isEmpty()
             if (groups.isNotEmpty()) {
                 Log.i(TAG, "moved ${groups.size} group(s) to setups: ${m.outputs.size} output(s), ${m.legacyGroups.size} waiting")
                 scheduleSave()
             }
         }
-        parametricOnForFirstOutput = firstLaunch && outputs.isEmpty()
-        if (parametricOnForFirstOutput) current = Setups.withParametricOn(current)
-        settleAtLaunch()
         refreshSetup()
         scope.launch {
             while (isActive) {
@@ -215,10 +242,13 @@ object AppModel {
 
     // ---- the settings in use ----
 
-    /** The settings in use: what every control edits. Changes are saved as they are made (see [edit]). */
+    /** The settings in use: what every control edits. */
     val active: Profile get() = current
 
-    fun updateActive(change: (Profile) -> Profile) = edit(change(current))
+    fun updateActive(change: (Profile) -> Profile) {
+        current = change(current)
+        changed()
+    }
 
     fun layer(id: String): EQLayer = current.layers.firstOrNull { it.id == id } ?: current.layers[0]
 
@@ -230,10 +260,11 @@ object AppModel {
         changed()
     }
 
-    /** Loads a built-in setup into the settings in use; it goes into the Auto-save like any change. Turns the EQ on, so it is heard. */
+    /** Loads a built-in setup into the settings in use; a setup keeps its name. Turns the EQ on, so it is heard. */
     fun load(premade: Premade) {
+        current = premade.appliedTo(current)
         bypass = false
-        edit(premade.appliedTo(current))
+        changed()
     }
 
     fun setAutoEq(chosen: EQLayer) {
@@ -250,13 +281,16 @@ object AppModel {
 
     // ---- setups per output ----
 
-    /** The current output's setups. */
+    /** The current output's saved setups, if it has any. */
     val currentOutput: OutputConfigs? get() = outputs.firstOrNull { it.uid == outputUID }
 
     private val outputIndex: Int get() = outputs.indexOfFirst { it.uid == outputUID }
 
     /** The current output's checked setup, as saved. */
     val checkedConfig: Profile? get() = currentOutput?.active
+
+    /** The settings in use differ from the current output's checked setup. */
+    val hasUnsavedChanges: Boolean get() = checkedConfig?.let { !Setups.sameSettings(current, it) } ?: false
 
     /** An output's color (null until it has been seen as the output). */
     fun color(ofOutput: String) = outputSlots[ofOutput]?.color
@@ -271,201 +305,154 @@ object AppModel {
 
     private fun cleanName(name: String?): String? = name?.trim()?.takeIf { it.isNotEmpty() }
 
-    /**
-     * The settings in use at launch: the current output's checked setup. Settings in use that no
-     * setup has (0.2.0's unsaved changes, or an output it wasn't asked to save for) become the
-     * output's Auto-save, if it has none.
-     */
-    private fun settleAtLaunch() {
-        if (outputUID.isEmpty()) return
-        val o = outputIndex.takeIf { it >= 0 } ?: addOutput(outputUID, outputName)
-        val checked = outputs[o].active
-        if (outputs[o].autoSaveID == null && !Setups.sameSettings(current, checked)) {
-            Log.i(TAG, "settings in use at launch -> Auto-save for $outputName")
-            startAutoSave(o)
-        } else {
-            current = checked
-        }
+    /** Gives the current output, which has no setups, its setup "1" ([Setups.newOutputSetup]) and loads it. */
+    private fun startCurrentOutput() {
+        if (outputUID.isEmpty() || outputIndex >= 0) return
+        current = Setups.newOutputSetup()
+        saveForCurrentOutput()
     }
 
-    /** An output seen for the first time: Default, checked. 0.1.0 groups with no output join the first one, the one in use checked. */
-    private fun addOutput(uid: String, name: String): Int {
-        val d = Setups.defaultSetup()
-        val configs = mutableListOf(d)
-        for (g in legacyGroups) configs += g.copy(name = Setups.configName(g.name, configs.map { it.name }), pinnedOutputs = emptyList())
-        val activeID = legacyGroups.firstOrNull()?.id ?: d.id
+    /** Saves the settings in use as the current output's first setup. From then on using the output loads them. */
+    fun saveForCurrentOutput(name: String? = null) {
+        if (outputUID.isEmpty() || outputIndex >= 0) return
+        // Same ids as `current`, so the screen stays on the EQ being edited.
+        val c = current.copy(name = cleanName(name) ?: Setups.nextConfigName(emptyList()), pinnedOutputs = emptyList())
+        current = c
+        val configs = mutableListOf(c)
+        for (g in legacyGroups) configs += g.copy(name = Setups.configName(g.name, configs.map { it.name }))
         legacyGroups = emptyList()
-        outputs = outputs + OutputConfigs(uid, name, configs, activeID, defaultID = d.id)
-        Log.i(TAG, "new output $name")
-        return outputs.size - 1
-    }
-
-    /**
-     * A change to the settings in use. On the Auto-save it is saved there; on a saved setup
-     * (Default too) it starts the Auto-save from that setup, replacing what the Auto-save held.
-     */
-    private fun edit(p: Profile) {
-        current = p
-        val o = outputIndex
-        if (o >= 0) {
-            val out = outputs[o]
-            if (out.isAutoSaveChecked) {
-                val i = out.configs.indexOfFirst { it.id == p.id }
-                if (i >= 0) setOutput(o, out.copy(configs = out.configs.toMutableList().also { it[i] = p.copy(pinnedOutputs = emptyList()) }))
-                checkSetupLikeAutoSave(o)
-            } else if (!Setups.sameSettings(p, out.active)) {
-                startAutoSave(o)
-                checkSetupLikeAutoSave(o)
-            }
-        }
+        declined = declined - outputUID
+        Log.i(TAG, "saved settings for $outputName")
+        outputs = outputs + OutputConfigs(outputUID, outputName, configs, c.id)
         changed()
     }
 
-    /** Puts the settings in use into the output's Auto-save (made if there is none), started from the checked setup, and checks it. */
-    private fun startAutoSave(o: Int) =
-        // Layer ids stay, so the screen stays on the EQ being edited.
-        setAutoSave(o, current, source = outputs[o].active.id)
-
-    /** Makes [p] the Auto-save of output [o] (the output in use), made if there is none, started from setup [source]; checks and loads it. */
-    private fun setAutoSave(o: Int, p: Profile, source: String?) {
-        val out = outputs[o]
-        val a = p.copy(id = out.autoSaveID ?: newId(), name = Setups.AUTO_SAVE_NAME, pinnedOutputs = emptyList())
-        val configs = out.configs.toMutableList()
-        val i = configs.indexOfFirst { it.id == a.id }
-        if (i >= 0) configs[i] = a else configs.add(minOf(1, configs.size), a)
-        setOutput(o, out.copy(configs = configs, autoSaveID = a.id, autoSaveSourceID = source, activeID = a.id))
-        current = a
-        Log.i(TAG, "${a.name} for $outputName")
-    }
-
-    /**
-     * [OutputConfigs.checkSetupLikeAutoSave]. On the output in use the settings in use take that
-     * setup's id and name but keep their layers (same sound), so the screen stays on the EQ being edited.
-     */
-    private fun checkSetupLikeAutoSave(o: Int) {
-        val (out, match) = outputs[o].checkSetupLikeAutoSave() ?: return
-        setOutput(o, out)
-        if (out.uid == outputUID) current = current.copy(id = match.id, name = match.name)
-        Log.i(TAG, "Last used is ${match.name} again for ${out.name}")
-    }
-
-    /** Writes the Auto-save over the setup it started from (not Default), which is then checked in its place. */
-    fun overwriteAutoSaveSource() {
+    /** Writes the settings in use over the current output's checked setup. */
+    fun overwriteCheckedConfig() {
         val o = outputIndex
         if (o < 0) return
         val out = outputs[o]
-        val src = out.autoSaveSource ?: return
-        val i = out.configs.indexOfFirst { it.id == src.id }
-        if (!out.isAutoSaveChecked || i < 0) return
-        val c = current.copy(id = src.id, name = src.name, pinnedOutputs = emptyList())
+        val i = out.configs.indexOfFirst { it.id == out.activeID }
+        if (i < 0) return
+        val c = current.copy(id = out.activeID, name = out.configs[i].name, pinnedOutputs = emptyList())
+        current = c
         setOutput(o, out.copy(configs = out.configs.toMutableList().also { it[i] = c }))
         Log.i(TAG, "saved ${c.name} for $outputName")
-        checkSetupLikeAutoSave(o)
         changed()
     }
 
     /**
-     * Saves the settings in use as a new setup of the current output, and checks it. From the
-     * Auto-save it is a copy, checked in the Auto-save's place (see [checkSetupLikeAutoSave]).
+     * Saves the settings in use as a new setup of the current output and checks it; the setup
+     * they came from keeps its saved version. With no saved setups, it is the output's first.
      */
     fun saveAsNewConfig(name: String) {
         val o = outputIndex
-        if (o < 0) return
+        if (o < 0) { saveForCurrentOutput(name); return }
         val out = outputs[o]
-        val n = cleanName(name) ?: Setups.nextConfigName(out.configs.map { it.name })
-        if (out.isAutoSaveChecked) {
-            val c = current.copy(id = newId(), name = n, pinnedOutputs = emptyList(), layers = current.layers.map { it.copy(id = newId()) })
-            setOutput(o, out.copy(configs = out.configs + c, autoSaveSourceID = c.id))
-            checkSetupLikeAutoSave(o)
-        } else {
-            // Layer ids stay, so the screen stays on the EQ being edited.
-            val c = current.copy(id = newId(), name = n, pinnedOutputs = emptyList())
-            setOutput(o, out.copy(configs = out.configs + c, activeID = c.id))
-            current = c
-        }
-        Log.i(TAG, "saved new $n for $outputName")
+        // Layer ids stay, so the screen stays on the EQ being edited.
+        val c = current.copy(id = newId(), name = cleanName(name) ?: Setups.nextConfigName(out.configs.map { it.name }),
+            pinnedOutputs = emptyList())
+        current = c
+        setOutput(o, out.copy(configs = out.configs + c, activeID = c.id, autoLoadID = null))
+        Log.i(TAG, "saved new ${c.name} for $outputName")
         changed()
     }
 
-    /** Checks [id] among [uid]'s setups. For the current output it loads now, as saved. */
+    /** Loads the current output's checked setup as saved, dropping unsaved changes. */
+    private fun loadCheckedConfig() {
+        val o = outputIndex
+        if (o < 0) return
+        drafts.remove(outputUID)
+        current = outputs[o].active
+    }
+
+    /** Checks [id] among [uid]'s setups. For the current output it is loaded now, as saved (the checked one too: that drops unsaved changes). */
     fun selectConfig(id: String, uid: String) {
         val o = outputs.indexOfFirst { it.uid == uid }
         if (o < 0 || outputs[o].configs.none { it.id == id }) return
-        setOutput(o, outputs[o].copy(activeID = id))
-        if (uid == outputUID) current = outputs[o].active
-        checkSetupLikeAutoSave(o)
+        setOutput(o, outputs[o].copy(activeID = id, autoLoadID = null))  // the last one picked auto-loads
+        drafts.remove(uid)
+        if (uid == outputUID) loadCheckedConfig()
         changed()
     }
 
-    /**
-     * Uses setup [id] of another output ([uid]) on the current output, loaded now; the other output
-     * keeps its own ([Setups.usePlan]): a setup here that sounds the same is checked; another
-     * output's Auto-save becomes this output's Auto-save (replacing it, with no setup it started
-     * from); a saved setup is copied into this output's setups, checked.
-     */
-    fun useOnCurrentOutput(id: String, uid: String) {
-        val o = outputIndex
-        if (uid == outputUID || o < 0) return
-        val from = outputs.firstOrNull { it.uid == uid } ?: return
-        val source = from.configs.firstOrNull { it.id == id } ?: return
-        val p = source.copy(pinnedOutputs = emptyList(), layers = source.layers.map { it.copy(id = newId()) })
-        when (val plan = Setups.usePlan(outputs[o], from, source)) {
-            is Setups.UsePlan.Check -> return selectConfig(plan.id, outputUID)
-            Setups.UsePlan.LastUsed -> {
-                setAutoSave(o, p, source = null)
-                Log.i(TAG, "${from.name}'s Last used is Last used for $outputName")
-            }
-            is Setups.UsePlan.Add -> {
-                val c = p.copy(id = newId(), name = plan.name)
-                setOutput(o, outputs[o].copy(configs = outputs[o].configs + c, activeID = c.id))
-                current = c
-                Log.i(TAG, "${from.name}'s ${source.name} -> ${c.name} for $outputName")
-            }
-        }
-        changed()
-    }
-
-    /** Adds a copy of [source] to [uid]'s setups and checks it. */
-    fun duplicateConfig(source: Profile, uid: String) {
+    /** Makes [id] the setup [uid] loads whenever it is used, without loading it now. */
+    fun setAutoLoad(id: String, uid: String) {
         val o = outputs.indexOfFirst { it.uid == uid }
-        if (o < 0) return
-        val p = source.copy(id = newId(), name = source.name + " copy", pinnedOutputs = emptyList(),
-            layers = source.layers.map { it.copy(id = newId()) })
-        setOutput(o, outputs[o].copy(configs = outputs[o].configs + p, activeID = p.id))
-        if (uid == outputUID) current = outputs[o].active
-        changed()
-    }
-
-    /** Renames a saved setup (not Default or the Auto-save). */
-    fun renameConfig(id: String, uid: String, name: String) {
-        val n = cleanName(name) ?: return
-        val o = outputs.indexOfFirst { it.uid == uid }
-        if (o < 0 || outputs[o].isDefault(id) || outputs[o].isAutoSave(id)) return
-        setOutput(o, outputs[o].copy(configs = outputs[o].configs.map { if (it.id == id) it.copy(name = n) else it }))
-        if (uid == outputUID && current.id == id) current = current.copy(name = n)
+        if (o < 0 || outputs[o].configs.none { it.id == id }) return
+        setOutput(o, outputs[o].copy(autoLoadID = if (id == outputs[o].activeID) null else id))
+        Log.i(TAG, "auto-load ${outputs[o].autoLoad.name} for ${outputs[o].name}")
         scheduleSave()
     }
 
-    /**
-     * Deletes a setup (not Default). If it was checked, the setup the Auto-save started from (when
-     * deleting the Auto-save) or Default is checked and loads.
-     */
+    /** Loads the current output's Auto-load setup when it was set apart from the checked one (processing started again). */
+    private fun applyAutoLoad() {
+        val o = outputIndex
+        if (o < 0) return
+        val id = outputs[o].autoLoadID ?: return
+        setOutput(o, outputs[o].copy(autoLoadID = null, activeID = if (outputs[o].configs.any { it.id == id }) id else outputs[o].activeID))
+        loadCheckedConfig()
+        Log.i(TAG, "auto-loaded ${current.name} for $outputName")
+        changed()
+    }
+
+    /** Adds a setup to [uid] (flat, or a copy of [source]) and checks it. */
+    fun addConfig(uid: String, source: Profile? = null) {
+        val o = outputs.indexOfFirst { it.uid == uid }
+        if (o < 0) return
+        val out = outputs[o]
+        val base = source ?: Profile(name = "")
+        val p = base.copy(
+            id = newId(),
+            name = source?.let { it.name + " copy" } ?: Setups.nextConfigName(out.configs.map { it.name }),
+            pinnedOutputs = emptyList(),
+            layers = base.layers.map { it.copy(id = newId()) },
+        )
+        setOutput(o, out.copy(configs = out.configs + p, activeID = p.id, autoLoadID = null))
+        drafts.remove(uid)
+        if (uid == outputUID) loadCheckedConfig()
+        changed()
+    }
+
+    fun renameConfig(id: String, uid: String, name: String) {
+        val n = cleanName(name) ?: return
+        val o = outputs.indexOfFirst { it.uid == uid }
+        if (o < 0) return
+        setOutput(o, outputs[o].copy(configs = outputs[o].configs.map { if (it.id == id) it.copy(name = n) else it }))
+        if (uid == outputUID && current.id == id) current = current.copy(name = n)
+        drafts[uid]?.takeIf { it.id == id }?.let { drafts[uid] = it.copy(name = n) }
+        scheduleSave()
+    }
+
+    /** Deletes a setup. Deleting an output's last one forgets the output. */
     fun deleteConfig(id: String, uid: String) {
         val o = outputs.indexOfFirst { it.uid == uid }
-        if (o < 0 || outputs[o].isDefault(id)) return
-        val before = outputs[o]
-        val source = if (before.isAutoSave(id)) before.autoSaveSourceID else null
-        var out = before.copy(configs = before.configs.filter { it.id != id })
-        if (before.isAutoSave(id)) out = out.copy(autoSaveID = null, autoSaveSourceID = null)
-        if (out.autoSaveSourceID == id) out = out.copy(autoSaveSourceID = null)
-        val wasChecked = out.activeID == id
-        if (wasChecked) {
-            val next = source?.takeIf { s -> out.configs.any { it.id == s } } ?: out.defaultID ?: out.configs[0].id
-            out = out.copy(activeID = next)
-        }
+        if (o < 0) return
+        if (outputs[o].configs.size <= 1) { forgetOutput(uid); return }
+        var out = outputs[o].copy(configs = outputs[o].configs.filter { it.id != id })
+        if (out.autoLoadID == id) out = out.copy(autoLoadID = null)
+        val lostChecked = out.configs.none { it.id == out.activeID }
+        if (lostChecked) out = out.copy(activeID = out.configs[0].id)
         setOutput(o, out)
-        if (wasChecked && uid == outputUID) current = out.active
+        if (lostChecked) {
+            drafts.remove(uid)
+            if (uid == outputUID) loadCheckedConfig()
+        }
         changed()
+    }
+
+    /**
+     * Drops an output's setups: it gets a new setup "1" the next time it is used. If it is the
+     * current output, its settings stay in use (with no setup until then).
+     */
+    fun forgetOutput(uid: String) {
+        val o = outputs.indexOfFirst { it.uid == uid }
+        if (o < 0) return
+        if (uid == outputUID) askedUID = uid
+        drafts.remove(uid)
+        declined = declined - uid
+        outputs = outputs.filterIndexed { i, _ -> i != o }
+        scheduleSave()
     }
 
     /** Gives an output its color the first time it is seen: the next shade of its kind's colors. */
@@ -478,7 +465,7 @@ object AppModel {
         outputSlots = outputSlots + (uid to OutputSlot(kind, i))
     }
 
-    /** The output changed: load the last setup used on it (Default for a new output). */
+    /** The output changed: load its Auto-load setup, or keep the settings in use. */
     private fun outputChanged(o: OutputInfo) {
         assignSlot(o.uid)
         if (o.uid == outputUID) {
@@ -487,18 +474,27 @@ object AppModel {
             if (i >= 0 && outputs[i].name != o.name) setOutput(i, outputs[i].copy(name = o.name))
             return
         }
-        val isNew = outputs.none { it.uid == o.uid }
-        val i = outputs.indexOfFirst { it.uid == o.uid }.takeIf { it >= 0 } ?: addOutput(o.uid, o.name)
-        if (outputs[i].name != o.name) setOutput(i, outputs[i].copy(name = o.name))
-        // Set before the switch, so the engine never gets older settings in between.
-        current = outputs[i].active
+        // Unsaved changes are kept for when this output comes back.
+        if (outputIndex >= 0 && hasUnsavedChanges) drafts[outputUID] = current
+        // An output with setups loads its Auto-load one (or its unsaved changes to it); one with
+        // none keeps the settings in use.
+        val i = outputs.indexOfFirst { it.uid == o.uid }
+        if (i >= 0) {
+            val saved = outputs[i].autoLoad
+            setOutput(i, outputs[i].copy(name = o.name, activeID = saved.id, autoLoadID = null))
+            val d = drafts.remove(o.uid)
+            current = if (d != null && d.id == saved.id) d else saved
+        }
         outputName = o.name
         outputUID = o.uid
-        if (parametricOnForFirstOutput) {
-            parametricOnForFirstOutput = false
-            if (isNew) edit(Setups.withParametricOn(current))
+        askedUID = null
+        Log.i(TAG, "output ${o.name} -> ${currentOutput?.active?.name ?: "settings in use"}")
+        processing = true
+        if (startedFresh) {
+            // A new install: the first output gets the (flat) settings right away.
+            startedFresh = false
+            if (outputs.isEmpty()) startCurrentOutput()
         }
-        Log.i(TAG, "output ${o.name} -> ${current.name}")
         changed()
     }
 
@@ -574,6 +570,7 @@ object AppModel {
         runningKind = null
         status = null
         starting = null
+        processing = false
     }
 
     fun stoppedByUser() {
@@ -635,10 +632,24 @@ object AppModel {
         val s = try { e.tick() } catch (ex: Exception) { Log.e(TAG, "tick", ex); return }
         status = s
 
+        val now = SystemClock.elapsedRealtime()
         val out = s.output
         if (out != null && out.uid != lastRouteUID) {
             lastRouteUID = out.uid
+            routeChangedAt = now
             outputChanged(out)
+        }
+        // Started again on the same output: its Auto-load setup, if one was set apart from the checked one.
+        if ((out != null) != processing) {
+            processing = out != null
+            if (processing && outputUID == out?.uid) applyAutoLoad()
+        }
+        // An output with no setups (used for the first time) gets a flat setup "1", without asking,
+        // once it has stayed a second (outputs flicker while they change).
+        if (outputIndex < 0 && outputUID.isNotEmpty() && outputUID == out?.uid && askedUID != outputUID &&
+            now - routeChangedAt >= 1000) {
+            askedUID = outputUID
+            startCurrentOutput()
         }
 
         val m = s.meters ?: return
@@ -669,7 +680,7 @@ object AppModel {
             val group = current.copy(pinnedOutputs = emptyList())
             val state = json.encodeToString(Saved.serializer(), Saved(listOf(group), group.id, bypass, presets, engineChoice, DEFAULTS))
             val outs = json.encodeToString(SavedOutputs.serializer(), SavedOutputs(outputs, current, outputUID, outputName,
-                emptyList(), legacyGroups, outputSlots))
+                declined.sorted(), legacyGroups, outputSlots))
             withContext(Dispatchers.IO) {
                 try {
                     write(stateFile, state)

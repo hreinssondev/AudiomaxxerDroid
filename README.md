@@ -44,17 +44,16 @@ Like the iPhone app: parametric EQ on a draggable graph (up to 16 bands, pinch f
 10/32-band graphic EQ, AutoEq (8,000+ headphones), crossfeed, gain ±24 dB with the
 distortion guard, import of Equalizer APO / AutoEq `ParametricEQ.txt` text, and a *How to use* page (⋯ menu).
 
-**Setups per output.** Each output (phone speaker, wired, Bluetooth, USB) keeps its own setups,
-and whenever an output is used, the last setup used on it loads. A new output starts on **Default**
-(flat, everything off: nothing applied). Changing anything leaves saved setups as they are: the
-change goes into the output's **Last used**, shown with the setup it started from, e.g.
-*Last used (2 edit)*; when it sounds the same as a saved setup again, that setup is checked
-instead. *Save setup for <output>* saves the settings in use as a new setup; *Setups* lists the
-output's setups (tap to load, long-press to rename or delete), then the other outputs' setups and
-*Last used*: tap one to use it on the output in use (a saved setup is copied there, a Last used
-becomes its Last used; the other output keeps its own). ⋯ → *Saved Setups* shows every
-output's. A new install starts with the parametric EQ on. Groups and saved EQs from 0.1.0, and
-0.2.0's setups, move over by themselves.
+**Setups per output.** Each output (phone speaker, wired, Bluetooth, USB) keeps its own saved
+setups. The first time an output is used it gets a flat setup **1** with only the parametric EQ on,
+without asking; from then on it loads that output's setup whenever it is used. *Save setup for
+<output>* saves the settings in use as a new setup; *Setups* lists the output's setups (tap to load,
+long-press for Auto-load, Rename, Delete). Edits stay unsaved until saved (the save button next to
+the power button: overwrite or save as new). Whenever an output is used, or Audiomaxxer starts
+processing it, its **Auto-load** setup loads: the last one picked, or the one long-pressed →
+Auto-load. A new install starts with only the parametric EQ on. Groups and saved EQs from 0.1.0
+move over by themselves; updating from 0.3.0 keeps every setup and its "Last used" (as a setup by
+that name) and drops each output's unused "Default".
 
 **Change Output.** Tap the status line: with the Full engine, pick the output it plays on (phone
 speaker, headphones, Bluetooth, USB) while Audiomaxxer keeps processing; connecting a new output
