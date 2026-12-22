@@ -55,6 +55,16 @@ Auto-load. A new install starts with only the parametric EQ on. Groups and saved
 move over by themselves; updating from 0.3.0 keeps every setup and its "Last used" (as a setup by
 that name) and drops each output's unused "Default".
 
+**Keeps running.** If Android ends the Full engine's capture, the Simple engine takes over at once; a tap
+on the notification goes back to Full. If Android ends the app, it is started again with the Simple engine
+(only a tap or opening the app can start Full). An output that won't open, a broken capture and a restart
+of Android's audio service are put right without opening the app.
+
+**Start button.** Add the *Audiomaxxer* tile to Quick Settings (pull down twice → pencil → drag it in), or
+long-press the app icon → *Start Audiomaxxer* (drag that to the home screen for a button of its own). It
+starts the EQ without opening the app, or restarts its audio if it is already running. For the Full engine
+Android shows its capture prompt first, unless the second ADB command above was run.
+
 **Change Output.** Tap the status line: with the Full engine, pick the output it plays on (phone
 speaker, headphones, Bluetooth, USB) while Audiomaxxer keeps processing; connecting a new output
 follows Android again. *Other device…* opens Android's output switcher (Android 14+). The same menu
@@ -78,7 +88,9 @@ Ship a new version (bumps the version, tests, builds, tags and publishes the Git
 ./release.sh 0.1.2 "What changed"
 ```
 
-Diagnostics while the Full engine runs: `adb logcat -s amx amx.full amx.sessions`.
+Diagnostics while the Full engine runs: `adb logcat -s amx amx.full amx.sessions`. When the engines started,
+stopped and recovered, and how the last run ended (`ConnectionLog.kt`):
+`adb pull /sdcard/Android/data/com.hreinsson.audiomaxxer/cache/connection.log`.
 
 Releases: `./release.sh <version> "<notes>"` publishes the APK on GitHub (signed with this Mac's debug key);
 `./play.sh` builds the App Bundle for Google Play, signed with the upload key (`~/.android/audiomaxxer-upload.jks`,
@@ -92,7 +104,8 @@ Privacy policy: [PRIVACY.md](PRIVACY.md).
   buffer, the AAudio output host and JNI.
 - `app/src/main/java/.../dsp`: models, setups per output, curves, AutoEq, distortion guard, pre-made setups.
 - `app/src/main/java/.../audio`: the two engines, session tracking, outputs, the
-  foreground service.
+  foreground service, the log.
+- `StartTile.kt`, `StartActivity.kt`: the Start button.
 - `app/src/main/java/.../ui`: Compose UI and the app model.
 
 ## License

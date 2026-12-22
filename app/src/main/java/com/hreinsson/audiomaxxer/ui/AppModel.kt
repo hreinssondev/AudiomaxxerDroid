@@ -7,6 +7,8 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.hreinsson.audiomaxxer.StartTile
+import com.hreinsson.audiomaxxer.audio.ConnectionLog
 import com.hreinsson.audiomaxxer.audio.EngineKind
 import com.hreinsson.audiomaxxer.audio.EngineParams
 import com.hreinsson.audiomaxxer.audio.EngineStatus
@@ -109,6 +111,8 @@ object AppModel {
     /** Why the Full engine isn't running, until the user tries again. */
     var fullFailure by mutableStateOf<String?>(null)
         private set
+    /** The Full engine ran and Android ended its capture; opening the app may start it again. */
+    private var fullEnded = false
     /** Stopped from the notification; the status line starts it again. */
     var stopped by mutableStateOf(false)
         private set
@@ -123,6 +127,12 @@ object AppModel {
     /** How much the distortion guard is turning the bass down now, dB. */
     var guardDB by mutableStateOf(0.0)
         private set
+
+    /**
+     * The app is on screen. In the background nobody sees the meters, and publishing them would make
+     * Compose track changes 10 times a second.
+     */
+    private var visible = false
 
     /** The engine that should run: Full when chosen and set up, else Simple. */
     val wantedEngine: EngineKind
@@ -488,7 +498,7 @@ object AppModel {
         outputName = o.name
         outputUID = o.uid
         askedUID = null
-        Log.i(TAG, "output ${o.name} -> ${currentOutput?.active?.name ?: "settings in use"}")
+        ConnectionLog.add("output ${o.name} -> ${currentOutput?.active?.name ?: "settings in use"}")
         processing = true
         if (startedFresh) {
             // A new install: the first output gets the (flat) settings right away.
@@ -534,14 +544,74 @@ object AppModel {
     }
 
     fun beginStart(kind: EngineKind) {
+        stopped = false
+        if (kind == EngineKind.FULL) fullFailure = null
         starting = kind
         startingSince = System.currentTimeMillis()
+        StartTile.refresh()
     }
 
     fun startAgain() {
         stopped = false
         if (engineChoice == EngineKind.FULL) fullFailure = null
     }
+
+    /** The engine the Start button starts: Full if it is chosen and set up, even if it failed before. */
+    val buttonEngine: EngineKind
+        get() = if (engineChoice == EngineKind.FULL && setup.fullReady) EngineKind.FULL else EngineKind.SIMPLE
+
+    /**
+     * The Start button (the tile, the icon's shortcut): starts the engine, or restarts its audio if
+     * it runs. False if only an activity can: the Full engine isn't running, or Android doesn't
+     * allow starting from the background now.
+     */
+    fun startFromButton(): Boolean {
+        refreshSetup()
+        ConnectionLog.add("Start button: $stateForLog")
+        val e = engine
+        if (e != null && e.kind == buttonEngine) {
+            try {
+                e.restart()
+            } catch (ex: Exception) {
+                Log.e(TAG, "restart failed", ex)
+            }
+            pushNow()
+            return true
+        }
+        if (buttonEngine == EngineKind.FULL) return false
+        return try {
+            EqService.startSimple(appContext)
+            beginStart(EngineKind.SIMPLE)
+            true
+        } catch (ex: Exception) {
+            ConnectionLog.add("starting in the background wasn't allowed: ${ex.message}")
+            false
+        }
+    }
+
+    fun appOpened() {
+        visible = true
+        refreshSetup()
+        if (engine == null && !stopped && starting == null) ConnectionLog.add("app opened with no engine running: starting it")
+        // Back to Full by itself only when Android doesn't ask about capturing each time.
+        if (fullEnded && setup.projectMedia) {
+            ConnectionLog.add("app opened: going back to the Full engine")
+            fullEnded = false
+            fullFailure = null
+        }
+    }
+
+    fun appHidden() {
+        visible = false
+    }
+
+    private var lastDetail = ""
+    private val stateForLog: String
+        get() = when (runningKind) {
+            EngineKind.FULL -> "Full engine, $lastDetail"
+            EngineKind.SIMPLE -> lastDetail
+            null -> if (stopped) "stopped" else "no engine running"
+        }
 
     /** The service has an engine ready: start it and push the settings. */
     fun attach(e: EqEngine) {
@@ -555,22 +625,33 @@ object AppModel {
             runningKind = null
             starting = null
             if (e.kind == EngineKind.FULL) fullFailure = "The Full engine couldn't start: ${ex.message}"
+            ConnectionLog.add("the ${e.kind.label} engine couldn't start: ${ex.message}")
+            StartTile.refresh()
             return
         }
         runningKind = e.kind
         starting = null
         stopped = false
+        if (e.kind == EngineKind.FULL) fullEnded = false
+        ConnectionLog.add("${e.kind.label} engine started")
+        StartTile.refresh()
         distortion.reset()
         pushNow()
     }
 
     fun detach() {
-        engine?.let { runCatching { it.stop() } }
+        engine?.let {
+            ConnectionLog.add("${it.kind.label} engine stopped, was: $lastDetail")
+            ConnectionLog.engineStopped(stateForLog)
+            runCatching { it.stop() }
+        }
         engine = null
         runningKind = null
         status = null
         starting = null
         processing = false
+        lastDetail = ""
+        StartTile.refresh()
     }
 
     fun stoppedByUser() {
@@ -578,9 +659,10 @@ object AppModel {
         stopped = true
     }
 
-    fun engineFailed(kind: EngineKind, why: String) {
-        Log.w(TAG, "$kind failed: $why")
-        if (kind == EngineKind.FULL) fullFailure = why
+    /** [ended]: it ran, and Android ended it. */
+    fun engineFailed(kind: EngineKind, why: String, ended: Boolean = false) {
+        ConnectionLog.add("${kind.label} engine failed: $why")
+        if (kind == EngineKind.FULL) { fullFailure = why; fullEnded = ended }
         if (engine?.kind == kind) detach()
         if (starting == kind) starting = null
     }
@@ -630,7 +712,9 @@ object AppModel {
         if (starting == EngineKind.SIMPLE && engine == null && System.currentTimeMillis() - startingSince > 30_000) starting = null
         val e = engine ?: return
         val s = try { e.tick() } catch (ex: Exception) { Log.e(TAG, "tick", ex); return }
-        status = s
+        if (visible) status = s
+        lastDetail = "${s.detail}, ${s.sessions} session(s)"
+        ConnectionLog.beat { stateForLog }
 
         val now = SystemClock.elapsedRealtime()
         val out = s.output
@@ -659,7 +743,7 @@ object AppModel {
         val bass = if (m.receiving) m.eqBassPeakDB else -180.0
         if (pre.distortionGuard) distortion.update(bass, pre.gainDB, 0.1)
         else if (distortion.bassCutDB > 0) distortion.reset()
-        if (guardDB != guardCut) guardDB = guardCut
+        if (visible && guardDB != guardCut) guardDB = guardCut
         if (guardCut != pushedGuardCut) pushNow()
     }
 

@@ -52,6 +52,8 @@ interface EqEngine {
     fun apply(params: EngineParams)
     /** Called ~10× a second on the main thread. */
     fun tick(): EngineStatus
+    /** Restarts the audio where it is, in case it is silent (the Start button while running). */
+    fun restart()
     /** It can play on an output of its own choosing ([playOn]). */
     val choosesOutput: Boolean get() = false
     /** Plays on output device [deviceId]; the output Android uses for media goes back to following Android. */

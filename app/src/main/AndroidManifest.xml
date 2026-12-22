@@ -42,7 +42,29 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Starts the EQ without opening the app: the icon's shortcut, the notification, the tile. -->
+        <activity
+            android:name=".StartActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="@string/start"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Audiomaxxer.Invisible" />
+
+        <!-- The Quick Settings tile: tap to start. -->
+        <service
+            android:name=".StartTile"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_eq"
+            android:label="Audiomaxxer"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <service
             android:name=".audio.EqService"

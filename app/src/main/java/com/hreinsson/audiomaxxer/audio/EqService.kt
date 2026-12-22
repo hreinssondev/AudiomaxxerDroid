@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
@@ -15,11 +16,17 @@ import android.util.Log
 import androidx.core.content.IntentCompat
 import com.hreinsson.audiomaxxer.MainActivity
 import com.hreinsson.audiomaxxer.R
+import com.hreinsson.audiomaxxer.StartActivity
 import com.hreinsson.audiomaxxer.ui.AppModel
 
 /**
  * Keeps the app (and with it the engine) running while it's in the background. Started with the
  * engine to run; started again to switch engines; [ACTION_STOP] (the notification's button) stops.
+ *
+ * It only ends when the user stops it. If Android ends the Full engine's capture, the Simple engine
+ * takes over at once; if Android ends the whole app, it starts the service again and the Simple
+ * engine runs (only an activity can start the Full one: opening the app, the tile or the
+ * notification does).
  */
 class EqService : Service() {
 
@@ -37,12 +44,15 @@ class EqService : Service() {
                 if (projection == null) {
                     Log.w(TAG, "no media projection")
                     AppModel.engineFailed(EngineKind.FULL, "Android didn't allow capturing audio")
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    startSimple()
                 } else {
                     AppModel.attach(FullEngine(applicationContext, projection) {
-                        AppModel.engineFailed(EngineKind.FULL, "Audio capture was stopped")
+                        ConnectionLog.add("Android ended the capture: the Simple engine takes over")
+                        AppModel.engineFailed(EngineKind.FULL, "Android stopped the audio capture", ended = true)
+                        startSimple()
                     })
+                    // Couldn't start after all.
+                    if (AppModel.runningKind == null) startSimple()
                 }
             }
             ACTION_SIMPLE -> startSimple()
@@ -50,18 +60,27 @@ class EqService : Service() {
                 AppModel.stoppedByUser()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
+                return START_NOT_STICKY
             }
             else -> {
-                // Restarted by the system without a command: nothing to run (the Full engine
-                // can't get its projection back without the app).
-                stopSelf()
+                // Started again by Android after it ended the app.
+                ConnectionLog.add("started again by Android")
+                if (AppModel.runningKind == null) startSimple()
             }
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun startSimple() {
-        goForeground(EngineKind.SIMPLE)
+        try {
+            goForeground(EngineKind.SIMPLE)
+        } catch (e: Exception) {
+            // Android doesn't let it run from the background now.
+            ConnectionLog.add("the Simple engine wasn't allowed to start: ${e.message}")
+            AppModel.engineFailed(EngineKind.SIMPLE, "Android didn't allow starting")
+            stopSelf()
+            return
+        }
         AppModel.attach(SimpleEngine(applicationContext))
     }
 
@@ -97,6 +116,13 @@ class EqService : Service() {
             context.startForegroundService(Intent(context, EqService::class.java).setAction(ACTION_SIMPLE))
         }
 
+        /** Android's "allow capturing?" step for the Full engine: start it for a result. */
+        fun captureIntent(context: Context): Intent {
+            val mpm = context.getSystemService(MediaProjectionManager::class.java)
+            return if (Build.VERSION.SDK_INT >= 34) mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+            else mpm.createScreenCaptureIntent()
+        }
+
         fun notification(context: Context, kind: EngineKind): Notification {
             val nm = context.getSystemService(NotificationManager::class.java)
             if (nm.getNotificationChannel(CHANNEL) == null) {
@@ -105,14 +131,22 @@ class EqService : Service() {
                     setShowBadge(false)
                 })
             }
-            val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java),
+            // Simple only stands in for the Full engine: a tap goes back to Full.
+            val standIn = kind == EngineKind.SIMPLE && AppModel.buttonEngine == EngineKind.FULL
+            val open = if (standIn) PendingIntent.getActivity(context, 3,
+                Intent(context, StartActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+            else PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val stop = PendingIntent.getService(context, 1, Intent(context, EqService::class.java).setAction(ACTION_STOP),
                 PendingIntent.FLAG_IMMUTABLE)
             return Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_eq)
                 .setContentTitle("Audiomaxxer")
-                .setContentText(if (kind == EngineKind.FULL) "Full engine · EQ, crossfeed and guard" else "Simple engine")
+                .setContentText(when {
+                    kind == EngineKind.FULL -> "Full engine · EQ, crossfeed and guard"
+                    standIn -> "Simple engine · tap for Full again"
+                    else -> "Simple engine"
+                })
                 .setContentIntent(open)
                 .setOngoing(true)
                 .addAction(Notification.Action.Builder(null, "Stop", stop).build())

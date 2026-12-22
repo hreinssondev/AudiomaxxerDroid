@@ -203,7 +203,14 @@ void amx_host_stop(amx_host *h) {
     pthread_mutex_unlock(&h->lock);
 }
 
-int32_t amx_host_needs_restart(amx_host *h) { return atomic_load(&h->needsRestart); }
+int32_t amx_host_needs_restart(amx_host *h) {
+    if (atomic_load(&h->needsRestart)) return 1;
+    // Also if it stopped without saying so.
+    pthread_mutex_lock(&h->lock);
+    const aaudio_stream_state_t st = h->stream ? AAudioStream_getState(h->stream) : AAUDIO_STREAM_STATE_STARTED;
+    pthread_mutex_unlock(&h->lock);
+    return st != AAUDIO_STREAM_STATE_STARTED && st != AAUDIO_STREAM_STATE_STARTING;
+}
 
 int32_t amx_host_device_id(amx_host *h) {
     pthread_mutex_lock(&h->lock);

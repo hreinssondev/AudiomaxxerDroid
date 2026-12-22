@@ -1,6 +1,6 @@
 # Audiomaxxer for Android: privacy policy
 
-*Last updated: 17 December 2026*
+*Last updated: 22 December 2026*
 
 Audiomaxxer collects no data. It has no accounts, analytics, ads or tracking, and sends nothing
 about you anywhere.
@@ -18,6 +18,9 @@ about you anywhere.
 - **Notifications:** Android shows a notification while Audiomaxxer is processing sound.
 - **Your settings** (EQs and setups) are stored only on your phone. If Android backup is on, Android
   may include them in your own Google backup.
+- **Log:** a small file on your phone notes when the EQ starts, stops or is interrupted, the name of the
+  output in use, and the phone's model and Android version. It helps find out why the EQ stopped. It is
+  never sent anywhere.
 - **AutoEq:** when you use AutoEq, the app downloads the headphone list and corrections from
   GitHub (`raw.githubusercontent.com`). As with any web request, GitHub sees your IP address;
   see [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).

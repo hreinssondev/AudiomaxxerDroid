@@ -1,5 +1,6 @@
 package com.hreinsson.audiomaxxer
 
+import com.hreinsson.audiomaxxer.audio.ConnectionLog
 import com.hreinsson.audiomaxxer.audio.DpCurve
 import com.hreinsson.audiomaxxer.audio.DumpParser
 import com.hreinsson.audiomaxxer.dsp.AutoEq
@@ -419,5 +420,29 @@ class AndroidPartsTests {
         assertEquals("the band at 1 kHz carries the peak", 6.0, g[at1k], 0.3)
         assertEquals(0.0, g[0], 0.05)
         assertTrue(DpCurve.bandGains(emptyList(), n).all { it == 0.0 })
+    }
+}
+
+class ConnectionLogTests {
+    @Test fun trimmedLogStartsAtALine() {
+        val log = (1..100).joinToString("") { "line $it\n" }.toByteArray()
+        val half = String(ConnectionLog.newestHalf(log, log.size / 2))
+        assertTrue(half.startsWith("line "))
+        assertTrue(half.endsWith("line 100\n"))
+        assertTrue(half.length <= log.size / 2)
+        assertEquals(String(log), String(ConnectionLog.newestHalf(log, log.size)))
+    }
+
+    @Test fun howTheLastRunEnded() {
+        val last = ConnectionLog.Alive(at = 5000, started = 1000, version = "0.5.0 (7)", state = "")
+        assertEquals("the phone has restarted since", ConnectionLog.howItEnded(last, 6000, "0.5.0 (7)", "it crashed"))
+        assertEquals("it was updated from 0.5.0 (7)", ConnectionLog.howItEnded(last, 0, "0.5.1 (8)", "it was killed"))
+        assertEquals("it crashed", ConnectionLog.howItEnded(last, 0, "0.5.0 (7)", "it crashed"))
+        assertEquals("it ended without notice", ConnectionLog.howItEnded(last, 0, "0.5.0 (7)", null))
+    }
+
+    @Test fun span() {
+        assertEquals("59 min", ConnectionLog.span(59 * 60_000L + 59_000))
+        assertEquals("1.5 h", ConnectionLog.span(90 * 60_000L))
     }
 }

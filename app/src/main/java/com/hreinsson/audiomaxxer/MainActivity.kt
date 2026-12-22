@@ -2,8 +2,6 @@ package com.hreinsson.audiomaxxer
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.media.projection.MediaProjectionConfig
-import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -45,9 +43,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        AppModel.appOpened()
+    }
+
     override fun onResume() {
         super.onResume()
         AppModel.refreshSetup()
+    }
+
+    override fun onStop() {
+        AppModel.appHidden()
+        super.onStop()
     }
 
     /** Starts the engine that should run whenever it isn't the one running. */
@@ -60,12 +68,7 @@ class MainActivity : ComponentActivity() {
             if (m.runningKind == want) return@LaunchedEffect
             m.beginStart(want)
             when (want) {
-                EngineKind.FULL -> {
-                    val mpm = getSystemService(MediaProjectionManager::class.java)
-                    val intent = if (Build.VERSION.SDK_INT >= 34) mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
-                    else mpm.createScreenCaptureIntent()
-                    projection.launch(intent)
-                }
+                EngineKind.FULL -> projection.launch(EqService.captureIntent(this@MainActivity))
                 EngineKind.SIMPLE -> EqService.startSimple(this@MainActivity)
             }
         }

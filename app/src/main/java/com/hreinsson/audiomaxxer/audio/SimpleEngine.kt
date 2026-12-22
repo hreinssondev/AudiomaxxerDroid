@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.DynamicsProcessing
+import android.os.SystemClock
 import android.util.Log
 import com.hreinsson.audiomaxxer.dsp.DistortionGuard
 import com.hreinsson.audiomaxxer.dsp.EQBand
@@ -28,7 +29,7 @@ class SimpleEngine(private val context: Context) : EqEngine {
     private val watcher = SessionWatcher(context, ::onSnapshot)
     private var global: DynamicsProcessing? = null
     private var announced = false
-    private var error: String? = null
+    private var lastCheck = 0L
 
     private val mode: String
         get() = when {
@@ -38,6 +39,7 @@ class SimpleEngine(private val context: Context) : EqEngine {
         }
 
     override fun start() {
+        lastCheck = SystemClock.elapsedRealtime()
         if (watcher.tracker.hasDumpPermission) {
             watcher.start()
             return
@@ -67,6 +69,12 @@ class SimpleEngine(private val context: Context) : EqEngine {
         global = null
     }
 
+    override fun restart() {
+        stop()
+        start()
+        perApp.update(announcedSessions, keepMs = 0)
+    }
+
     override fun apply(params: EngineParams) {
         this.params = params
         val settings = Settings.of(params)
@@ -75,9 +83,18 @@ class SimpleEngine(private val context: Context) : EqEngine {
     }
 
     override fun tick(): EngineStatus {
+        // When Android's audio service restarts, its effects are gone: attach again.
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastCheck >= CHECK_MS) {
+            lastCheck = now
+            if (global?.isDead == true || perApp.isDead) {
+                ConnectionLog.add("Android's audio service restarted: attaching the EQ again")
+                restart()
+            }
+        }
         val output = Outputs.current(context)
         val attached = (if (global != null) 1 else 0) + perApp.count
-        val detail = error ?: "Simple engine · ${output?.name ?: "output"}"
+        val detail = "Simple engine · ${output?.name ?: "output"}"
         return EngineStatus(running = true, active = attached > 0, output = output, detail = detail, sessions = attached)
     }
 
@@ -151,6 +168,7 @@ class SimpleEngine(private val context: Context) : EqEngine {
     companion object {
         private const val TAG = "amx.simple"
         const val BANDS = 96
+        private const val CHECK_MS = 2000L
     }
 }
 

@@ -14,6 +14,7 @@ import android.media.projection.MediaProjection
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -27,6 +28,8 @@ import java.nio.ByteOrder
  * The apps' own sound is muted with a −200 dB DynamicsProcessing effect on each of their sessions
  * (sessions come from the audio services' dumps: the DUMP permission). Apps that don't allow
  * capture are left alone and play without EQ.
+ *
+ * An output that won't open and a capture that broke are tried again every [RETRY_MS] until they run.
  */
 class FullEngine(
     private val context: Context,
@@ -39,6 +42,10 @@ class FullEngine(
     private var record: AudioRecord? = null
     private var thread: Thread? = null
     @Volatile private var capturing = false
+    /** The capture ended by itself (the audio service restarted, an error that stays). */
+    @Volatile private var captureBroken = false
+    private var lastCapture = 0L
+    private var lastOpen = 0L
     private var outputError: String? = null
     private var unprocessed: List<String> = emptyList()
 
@@ -84,15 +91,49 @@ class FullEngine(
 
     private fun reopenOutput() {
         NativeHost.stop()
+        openOutput()
+    }
+
+    private fun openOutput() {
+        lastOpen = SystemClock.elapsedRealtime()
         val rate = NativeHost.start()
-        outputError = if (rate <= 0) "Couldn't open the output ($rate)" else null
+        val problem = if (rate <= 0) "Couldn't open the output ($rate)" else null
+        // Once in the log, not at every retry.
+        if (problem != null && problem != outputError) ConnectionLog.add("$problem: retrying")
+        else if (problem == null && outputError != null) ConnectionLog.add("the output opened again, $rate Hz")
+        outputError = problem
+    }
+
+    /** Puts right what stopped: the output at once and then every [RETRY_MS], the capture every [RETRY_MS]. */
+    private fun recover() {
+        val now = SystemClock.elapsedRealtime()
+        if (if (outputError == null) NativeHost.needsRestart else now - lastOpen >= RETRY_MS) {
+            // The output went away (headphones unplugged, Bluetooth connected…): reopen on the new one.
+            reopenOutput()
+            Log.i(TAG, "output reopened at ${NativeHost.rate} Hz")
+        }
+        if ((record == null || captureBroken) && now - lastCapture >= RETRY_MS) {
+            restartCapture()
+            if (record != null) ConnectionLog.add("the capture was started again")
+        }
+    }
+
+    private fun restartCapture() {
+        stopCapture()
+        startCapture()
+    }
+
+    override fun restart() {
+        reopenOutput()
+        restartCapture()
+        mutes.forgetFailed()
+        watcher.poke()
     }
 
     override fun start() {
         projection.registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
         NativeHost.setDevice(0)
-        val rate = NativeHost.start()
-        outputError = if (rate <= 0) "Couldn't open the output ($rate)" else null
+        openOutput()
         audioManager?.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
         startCapture()
         watcher.start()
@@ -120,11 +161,7 @@ class FullEngine(
     private var logOut = -200.0
 
     override fun tick(): EngineStatus {
-        if (NativeHost.needsRestart) {
-            // The output went away (headphones unplugged, Bluetooth connected…): reopen on the new one.
-            reopenOutput()
-            Log.i(TAG, "output reopened at ${NativeHost.rate} Hz")
-        }
+        recover()
         val m = NativeHost.readMeters(reset = true)
         logIn = maxOf(logIn, m.inputPeakDB); logOut = maxOf(logOut, m.outputPeakDB)
         if (++logTicks >= 50) {
@@ -134,14 +171,14 @@ class FullEngine(
             logTicks = 0; logIn = -200.0; logOut = -200.0
         }
         // The capture delivers silence while nothing plays: count only actual sound, held for 2 s.
-        val now = android.os.SystemClock.elapsedRealtime()
+        val now = SystemClock.elapsedRealtime()
         if (m.receiving && m.inputPeakDB > -90) lastSoundAt = now
         val hearing = now - lastSoundAt < 2000
         val device = NativeHost.deviceId
         val output = Outputs.current(context, device)
         val detail = when {
             outputError != null -> outputError!!
-            record == null -> "Couldn't start capturing"
+            record == null || captureBroken -> "Couldn't capture: retrying"
             hearing -> "Processing · ${output?.name ?: "output"}"
             else -> "Ready · ${output?.name ?: "output"}"
         }
@@ -153,6 +190,8 @@ class FullEngine(
 
     @SuppressLint("MissingPermission")  // checked before the engine is chosen (Setup.fullReady)
     private fun startCapture() {
+        lastCapture = SystemClock.elapsedRealtime()
+        captureBroken = false
         val config = AudioPlaybackCaptureConfiguration.Builder(projection)
             .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
             .addMatchingUsage(AudioAttributes.USAGE_GAME)
@@ -182,19 +221,34 @@ class FullEngine(
         }
         record = rec
         capturing = true
-        rec.startRecording()
+        try {
+            rec.startRecording()
+        } catch (e: IllegalStateException) {
+            Log.e(TAG, "startRecording failed", e)
+        }
+        if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) captureBroken = true  // retried in `recover`
         thread = Thread({ captureLoop(rec) }, "amx-capture").apply { start() }
     }
 
     private fun captureLoop(rec: AudioRecord) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         val buf = ByteBuffer.allocateDirect(CHUNK_FRAMES * 4).order(ByteOrder.nativeOrder())
+        var errors = 0
         while (capturing) {
             buf.clear()
             val n = rec.read(buf, CHUNK_FRAMES * 4, AudioRecord.READ_BLOCKING)
-            if (n > 0) NativeHost.push16(buf, n / 4)
-            else if (n < 0) {
+            if (n > 0) {
+                errors = 0
+                NativeHost.push16(buf, n / 4)
+            } else if (n < 0) {
                 Log.w(TAG, "capture read error $n")
+                if (n == AudioRecord.ERROR_DEAD_OBJECT || ++errors >= 10) {
+                    if (capturing) {
+                        ConnectionLog.add("the capture broke (error $n)")
+                        captureBroken = true
+                    }
+                    return
+                }
                 Thread.sleep(20)
             }
         }
@@ -225,6 +279,8 @@ class FullEngine(
     }
 
     private fun onSnapshot(s: SessionSnapshot) {
+        // With the audio service gone, so are the mutes: made again below.
+        if (mutes.dropIfDead()) ConnectionLog.add("Android's audio service restarted: the apps are muted again")
         val muted = ArrayList<Int>()
         val skipped = LinkedHashSet<String>()
         for (session in s.sessions) {
@@ -241,5 +297,6 @@ class FullEngine(
         private const val TAG = "amx.full"
         /** 10 ms reads. */
         private const val CHUNK_FRAMES = 480
+        private const val RETRY_MS = 2000L
     }
 }
